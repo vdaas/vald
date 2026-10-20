@@ -102,11 +102,13 @@ Vald uses Rust for high-performance indexing and strictly typed logic (`rust/`).
 
 - **Base Images:** Use `distroless` or `alpine` for production images to minimize attack surface.
 - **Multi-Stage Builds:** Always separate `builder` stage from `runner` stage.
+- **Rust Agent Runtime:** Bundle the builder's dynamic loader and complete shared-library dependencies (including BLAS/LAPACK and Zvec) together; invoke the bundled loader to keep glibc versions consistent. Smoke-test the published image with the E2E memory limit.
 - **Architecture:** Changes must support both `amd64` (AVX2 required for NGT) and `arm64`.
 
 ### Makefiles
 
 - **Phony Targets:** Ensure `.PHONY` is used for non-file targets.
+- **Backend ConfigMaps:** Add new algorithm directories to the deployment and cleanup targets in `Makefile.d/k8s.mk`. The manifest commands do not recurse into subdirectories.
 - **Portability:** Keep recipe _logic_ POSIX-friendly, but never re-declare shell options: every shell in
   this repository inherits its strict option set from the root `Makefile` (see “Shell options” below).
 - **No ad-hoc `set -e` / `bash -c`:** inside a recipe use `$(SHELL_STRICT)` for the `set` form and

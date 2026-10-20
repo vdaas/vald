@@ -39,6 +39,7 @@ runs:
       id: specify_container_versions
       run: |
         declare -A m=(
+          ["vdaas/vald-agent"]="agent.image.tag"
           ["vdaas/vald-agent-ngt"]="agent.image.tag"
           ["vdaas/vald-agent-faiss"]="agent.image.tag"
           ["vdaas/vald-agent-sidecar"]="agent.sidecar.image.tag"
