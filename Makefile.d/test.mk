@@ -240,7 +240,7 @@ test/rust/zvec:
 test/rust/agent: \
 	rust/toolchain/sync
 	$(CC_ENV_VARS) \
-	cargo test --manifest-path rust/Cargo.toml --package agent --no-default-features --features "$(RUST_AGENT_FEATURES)" -- handler::common::tests --show-output
+	cargo test --manifest-path rust/Cargo.toml --package agent --no-default-features --features "$(RUST_AGENT_FEATURES)" -- handler:: --show-output
 
 .PHONY: test/rust/core
 ## run unit tests for pure-rust workspace crates
