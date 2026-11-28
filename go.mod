@@ -4,14 +4,14 @@ go 1.27.4
 
 replace (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go => buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
-	cloud.google.com/go/storage => cloud.google.com/go/storage v1.71.0
+	cloud.google.com/go/storage => cloud.google.com/go/storage v1.71.1
 	code.cloudfoundry.org/bytefmt => code.cloudfoundry.org/bytefmt v0.100.0
 	github.com/akrylysov/pogreb => github.com/akrylysov/pogreb v0.10.2
 	github.com/aws/aws-sdk-go => github.com/aws/aws-sdk-go v1.55.8
 	github.com/felixge/fgprof => github.com/felixge/fgprof v0.9.5
 	github.com/fsnotify/fsnotify => github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-redis/redis/v8 => github.com/go-redis/redis/v8 v8.11.5
-	github.com/go-sql-driver/mysql => github.com/go-sql-driver/mysql v1.10.2
+	github.com/go-sql-driver/mysql => github.com/go-sql-driver/mysql v1.11.0
 	github.com/goccy/go-json => github.com/goccy/go-json v0.12.0
 	github.com/gocql/gocql => github.com/gocql/gocql v1.7.0
 	github.com/gocraft/dbr/v2 => github.com/gocraft/dbr/v2 v2.7.7
@@ -218,7 +218,7 @@ require (
 	github.com/quasilyte/stdinfo v0.0.0-20220114132959-f7386bf02567 // indirect
 	github.com/scylladb/go-reflectx v1.0.1 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
-	github.com/spiffe/go-spiffe/v2 v2.9.0 // indirect
+	github.com/spiffe/go-spiffe/v2 v2.10.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
