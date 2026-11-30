@@ -3634,6 +3634,8 @@ github.com/gorilla/sessions v1.2.1/go.mod h1:dk2InVEVJ0sfLlnXv9EAgkf6ecYs/i80K/z
 github.com/gorilla/websocket v0.0.0-20170926233335-4201258b820c/go.mod h1:E7qHFY5m1UJ88s3WnNqhKjPHQ0heANvMoAMk2YaljkQ=
 github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 h1:JeSE6pjso5THxAzdVpqr6/geYxZytqFMBCOtn/ujyeo=
 github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674/go.mod h1:r4w70xmWCQKmi1ONH4KIaBptdivuRPyosB9RmPlGEwA=
+github.com/grafana/grafana-foundation-sdk v0.0.22 h1:FxlfS5XllO9d1MgfxFsynXquYyrAUDSoOftQI2fWSd8=
+github.com/grafana/grafana-foundation-sdk v0.0.22/go.mod h1:325FvIWeZCYeU+Djem4Aergbc90s0vyZnS09GI2GjJw=
 github.com/grafana/grafana-foundation-sdk/go v0.0.0-20260129154346-aba721fdefde h1:nAXbdOSfcusrQ7V3CbPH+vaHJgBjZXhXh7hGmL7bzMU=
 github.com/grafana/grafana-foundation-sdk/go v0.0.0-20260129154346-aba721fdefde/go.mod h1:48EA8jF85SrReYflLa39Sk34b6NpxwJPBwjF3TJgRpE=
 github.com/grafana/promql-builder/go v0.0.6 h1:PEhzPoDSK+8mOT5pBgMQU3QzOUdlvaNnLQrSmUdPGWg=

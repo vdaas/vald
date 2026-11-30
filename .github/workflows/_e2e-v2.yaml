@@ -81,7 +81,7 @@ jobs:
     outputs:
       result: ${{ steps.build-matrix.outputs.result }}
     steps:
-      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - uses: actions/github-script@v9
         id: build-matrix
         env:
           CHANNELS_JSON: ${{ inputs.channels_json }}
@@ -622,14 +622,14 @@ jobs:
           output_profiles_dir: ${{ inputs.mode != 'standard' && format('{0}/bench-profiles/{1}', github.workspace, matrix.channel) || '' }}
       - name: Upload E2E benchmark metrics
         if: ${{ inputs.mode != 'standard' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-metrics-${{ matrix.channel }}-${{ matrix.scenario }}-${{ matrix.deployment }}-${{ matrix.cluster }}-${{ matrix.environment }}
           path: bench-metrics/
           if-no-files-found: error
       - name: Upload E2E benchmark profiles
         if: ${{ inputs.mode != 'standard' && matrix.environment == 'profile' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-profiles-${{ matrix.channel }}
           path: bench-profiles/

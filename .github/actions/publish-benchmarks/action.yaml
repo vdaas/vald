@@ -68,19 +68,19 @@ runs:
   steps:
     - name: Download benchmark metrics artifacts
       if: ${{ inputs.download_artifacts == 'true' }}
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      uses: actions/download-artifact@v8
       with:
         pattern: ${{ inputs.metrics_artifact_pattern }}
         merge-multiple: true
         path: ${{ inputs.metrics_dir }}
     - name: Download profile artifacts
       if: ${{ inputs.download_artifacts == 'true' }}
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      uses: actions/download-artifact@v8
       with:
         pattern: ${{ inputs.profiles_artifact_pattern }}
         merge-multiple: true
         path: ${{ inputs.profiles_dir }}
-    - uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+    - uses: crazy-max/ghaction-import-gpg@v7
       with:
         gpg_private_key: ${{ inputs.gpg_private_key }}
         git_config_global: true
