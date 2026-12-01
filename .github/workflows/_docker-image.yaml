@@ -39,6 +39,20 @@ on:
         required: true
       SLACK_NOTIFY_WEBHOOK_URL:
         required: false
+    outputs:
+      alter_image_name:
+        description: "Primary GHCR image repository without tag"
+        value: ${{ jobs.prepare.outputs.alter_image_name }}
+      image_name:
+        description: "Docker Hub image repository without tag"
+        value: ${{ jobs.prepare.outputs.image_name }}
+      primary_tag:
+        description: "Primary image tag"
+        value: ${{ jobs.prepare.outputs.primary_tag }}
+      merge_succeeded:
+        description: "Whether the multi-arch manifest merge job succeeded"
+        value: ${{ jobs.merge.outputs.succeeded }}
+permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref != 'refs/heads/main' && github.ref || github.sha }}-${{ github.event_name }}-${{ inputs.target }}
   cancel-in-progress: true
@@ -243,6 +257,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      succeeded: ${{ steps.mark_merged.outputs.succeeded }}
     runs-on: ubuntu-latest
     needs: [build, prepare]
     steps:
@@ -302,6 +318,9 @@ jobs:
           archs: ${{ needs.prepare.outputs.archs }}
           primary_tag: ${{ needs.prepare.outputs.primary_tag }}
           extra_tags: ${{ needs.prepare.outputs.extra_tags }}
+      - name: Mark merge succeeded
+        id: mark_merged
+        run: echo "succeeded=true" >> "${GITHUB_OUTPUT}"
   slack:
     timeout-minutes: 30
     permissions:

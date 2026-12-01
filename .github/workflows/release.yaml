@@ -21,6 +21,7 @@ on:
       - "!release/v*.*.*"
     types:
       - "closed"
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -66,22 +67,12 @@ jobs:
         run: |
           VERSION=`cat versions/VALD_VERSION`
 
-          git tag ${VERSION}
+          git tag -s "${VERSION}" -m "Release ${VERSION}"
 
           git remote set-url origin "https://${GITHUB_USER}:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
           git push origin ${VERSION}
           echo "VERSION=${VERSION}" >> $GITHUB_OUTPUT
-      - name: Create release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          token: ${{ secrets.DISPATCH_TOKEN }}
-          tag_name: ${{ steps.create_release_tag.outputs.VERSION }}
-          name: Release ${{ steps.create_release_tag.outputs.VERSION }}
-          body: |
-            See [CHANGELOG.md](https://github.com/vdaas/vald/blob/${{ steps.create_release_tag.outputs.VERSION }}/CHANGELOG.md) for details.
-          draft: false
-          prerelease: false
       - name: Add the version to goproxy
         run: |
           curl "https://proxy.golang.org/github.com/vdaas/vald/@v/${{ steps.create_release_tag.outputs.VERSION }}.info"

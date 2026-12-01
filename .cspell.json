@@ -194,6 +194,11 @@
   ],
   "ignoreWords": [
     "AQUASECURITY",
+    "ghalint",
+    "govulncheck",
+    "highpon",
+    "openssf",
+    "sigstore",
     "Addrs",
     "Atof",
     "Atol",

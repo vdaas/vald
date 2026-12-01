@@ -21,6 +21,7 @@ on:
   pull_request:
     types:
       - "labeled"
+permissions: {}
 defaults:
   run:
     shell: bash

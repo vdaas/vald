@@ -28,6 +28,7 @@ on:
     paths:
       - "**.md"
       - "assets/docs/**"
+permissions: {}
 defaults:
   run:
     shell: bash

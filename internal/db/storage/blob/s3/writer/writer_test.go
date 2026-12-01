@@ -20,8 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/service/s3"
+	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3iface"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 	"github.com/vdaas/vald/internal/errors"
@@ -180,7 +179,7 @@ func Test_writer_Open(t *testing.T) {
 				s3manager: &MockS3Manager{
 					NewUploaderWithClientFunc: func(s3iface.S3API, ...func(*s3manager.Uploader)) s3manager.UploadClient {
 						return &MockUploadClient{
-							UploadWithContextFunc: func(aws.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
+							UploadFunc: func(context.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
 								return &s3manager.UploadOutput{
 									Location: "location",
 								}, nil
@@ -496,7 +495,7 @@ func Test_writer_upload(t *testing.T) {
 							}
 
 							return &MockUploadClient{
-								UploadWithContextFunc: func(aws.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
+								UploadFunc: func(context.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
 									return &s3manager.UploadOutput{
 										Location: "location",
 									}, nil
@@ -534,7 +533,7 @@ func Test_writer_upload(t *testing.T) {
 							}
 
 							return &MockUploadClient{
-								UploadWithContextFunc: func(aws.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
+								UploadFunc: func(context.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
 									return nil, errors.New("err")
 								},
 							}
@@ -591,14 +590,14 @@ const testTimeout = 5 * time.Second
 
 // newUploadWriter returns a writer whose uploader is replaced by fn.
 func newUploadWriter(
-	fn func(ctx aws.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error),
+	fn func(ctx context.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error),
 ) *writer {
 	return &writer{
 		eg: errgroup.Get(),
 		s3manager: &MockS3Manager{
 			NewUploaderWithClientFunc: func(s3iface.S3API, ...func(*s3manager.Uploader)) s3manager.UploadClient {
 				return &MockUploadClient{
-					UploadWithContextFunc: func(ctx aws.Context, in *s3manager.UploadInput, _ ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
+					UploadFunc: func(ctx context.Context, in *s3manager.UploadInput, _ ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error) {
 						return fn(ctx, in)
 					},
 				}
@@ -624,7 +623,7 @@ func resultWithin(t *testing.T, fn func() error) error {
 func Test_writer_Close_returnsUploadError(t *testing.T) {
 	t.Parallel()
 	errUpload := errors.New("upload failed")
-	w := newUploadWriter(func(_ aws.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
+	w := newUploadWriter(func(_ context.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
 		if _, err := io.Copy(io.Discard, in.Body); err != nil {
 			return nil, err
 		}
@@ -647,7 +646,7 @@ func Test_writer_Close_waitsForUpload(t *testing.T) {
 	var once sync.Once
 	releaseUpload := func() { once.Do(func() { close(release) }) }
 	defer releaseUpload()
-	w := newUploadWriter(func(ctx aws.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
+	w := newUploadWriter(func(ctx context.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
 		if _, err := io.Copy(io.Discard, in.Body); err != nil {
 			return nil, err
 		}
@@ -690,7 +689,7 @@ func Test_writer_Close_waitsForUpload(t *testing.T) {
 func Test_writer_Write_returnsUploadError(t *testing.T) {
 	t.Parallel()
 	errUpload := errors.New("upload failed")
-	w := newUploadWriter(func(aws.Context, *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
+	w := newUploadWriter(func(context.Context, *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
 		return nil, errUpload
 	})
 	if err := w.Open(t.Context(), "key"); err != nil {
@@ -712,7 +711,7 @@ func Test_writer_Write_returnsUploadError(t *testing.T) {
 func Test_writer_Open_abortsUnclosedStream(t *testing.T) {
 	t.Parallel()
 	firstDone := make(chan struct{})
-	w := newUploadWriter(func(_ aws.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
+	w := newUploadWriter(func(_ context.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
 		if *in.Key == "first" {
 			defer close(firstDone)
 		}
@@ -749,7 +748,7 @@ func Test_writer_Open_abortsUnclosedStream(t *testing.T) {
 func Test_writer_Open_uploadErrorOnlyFromClose(t *testing.T) {
 	t.Parallel()
 	errUpload := errors.New("upload failed")
-	w := newUploadWriter(func(_ aws.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
+	w := newUploadWriter(func(_ context.Context, in *s3manager.UploadInput) (*s3manager.UploadOutput, error) {
 		if _, err := io.Copy(io.Discard, in.Body); err != nil {
 			return nil, err
 		}

@@ -12,17 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use redb::{Database, ReadableTable, ReadableTableMetadata, TableDefinition};
 use serde::Serialize;
-use sled::{
-    Db, IVec, Tree,
-    transaction::{ConflictableTransactionError, TransactionError, Transactional},
-};
 use std::{
     borrow::Borrow,
     sync::{Arc, atomic::AtomicUsize},
 };
 use tracing::instrument;
-use wincode::SchemaWrite;
+use wincode::{SchemaWrite, config::DefaultConfig};
 
 use crate::map::{
     base::MapBase,
@@ -31,17 +28,14 @@ use crate::map::{
     types::{KeyType, ValueType},
 };
 
-const PRIMARY_TREE_NAME: &str = "uo";
-const SECONDARY_TREE_NAME: &str = "ou";
-/// A map implementation that allows for efficient lookups of both keys and values.
-///
-/// This is achieved by maintaining two separate Sled trees: a primary tree for key-to-value mappings
-/// and a secondary tree for value-to-key mappings. This allows for efficient inverse lookups.
-/// It uses the `Map` trait for its core functionality and adds methods for inverse operations.
+const PRIMARY_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("uo");
+const SECONDARY_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("ou");
+
+/// A map implementation that allows efficient lookups of both keys and values.
 pub struct BidirectionalMap<K: KeyType, V: ValueType, C: Codec> {
-    db: Arc<Db>,
-    primary_tree: Tree,
-    secondary_tree: Tree,
+    db: Arc<Database>,
     len: AtomicUsize,
     codec: Arc<C>,
     _marker: std::marker::PhantomData<(K, V)>,
@@ -52,12 +46,12 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for BidirectionalMap<K, V, C> {
     type V = V;
     type C = C;
 
-    fn _db(&self) -> &Arc<Db> {
+    fn _db(&self) -> &Arc<Database> {
         &self.db
     }
 
-    fn _tree(&self) -> &sled::Tree {
-        &self.primary_tree
+    fn _table(&self) -> TableDefinition<'static, &'static [u8], &'static [u8]> {
+        PRIMARY_TABLE
     }
 
     fn _len(&self) -> &AtomicUsize {
@@ -72,9 +66,9 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for BidirectionalMap<K, V, C> {
     fn get<Q>(&self, key: &Q) -> impl Future<Output = Result<(Self::V, u128), Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        self.perform_get(key, &self.primary_tree)
+        self.perform_get(key, PRIMARY_TABLE)
     }
 
     #[instrument(skip(self, key, value, timestamp))]
@@ -84,33 +78,39 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for BidirectionalMap<K, V, C> {
         value: Self::V,
         timestamp: u128,
     ) -> impl Future<Output = Result<(), Error>> + Send {
-        let pt = self.primary_tree.clone();
-        let st = self.secondary_tree.clone();
-        let f = set_transaction_func(pt, st);
-        self.perform_set(key, value, timestamp, f)
+        self.perform_set(key, value, timestamp, set_transaction_func)
     }
 
     #[instrument(skip(self, key))]
     fn delete<Q>(&self, key: &Q) -> impl Future<Output = Result<Self::V, Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        let pt = self.primary_tree.clone();
-        let st = self.secondary_tree.clone();
-        let f = delete_transaction_func(pt, st);
-        self.perform_delete(key, f)
+        self.perform_delete(key, |db, encoded_key| {
+            delete_transaction_func(db, encoded_key, PRIMARY_TABLE, SECONDARY_TABLE)
+        })
     }
 
-    fn new(db: Db, scan_on_startup: bool, codec: C) -> Result<BidirectionalMap<K, V, C>, Error> {
-        let pt = db.open_tree(PRIMARY_TREE_NAME)?;
-        let st = db.open_tree(SECONDARY_TREE_NAME)?;
-        let initial_len = if scan_on_startup { pt.len() } else { 0 };
+    fn new(
+        db: Database,
+        scan_on_startup: bool,
+        codec: C,
+    ) -> Result<BidirectionalMap<K, V, C>, Error> {
+        let write_txn = db.begin_write()?;
+        let initial_len = {
+            let pt = write_txn.open_table(PRIMARY_TABLE)?;
+            let _ = write_txn.open_table(SECONDARY_TABLE)?;
+            if scan_on_startup {
+                pt.len()? as usize
+            } else {
+                0
+            }
+        };
+        write_txn.commit()?;
 
         Ok(BidirectionalMap {
             db: Arc::new(db),
-            primary_tree: pt,
-            secondary_tree: st,
             len: AtomicUsize::new(initial_len),
             codec: Arc::new(codec),
             _marker: std::marker::PhantomData,
@@ -124,9 +124,9 @@ impl<K: KeyType, V: ValueType, C: Codec> BidirectionalMap<K, V, C> {
     pub fn get_inverse<Q>(&self, value: &Q) -> impl Future<Output = Result<(K, u128), Error>> + Send
     where
         V: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        self.perform_get(value, &self.secondary_tree)
+        self.perform_get(value, SECONDARY_TABLE)
     }
 
     /// Deletes a pair by its value and returns the associated key.
@@ -134,75 +134,82 @@ impl<K: KeyType, V: ValueType, C: Codec> BidirectionalMap<K, V, C> {
     pub fn delete_inverse<Q>(&self, value: &Q) -> impl Future<Output = Result<K, Error>> + Send
     where
         V: Borrow<Q>,
-        Q: Serialize + wincode::SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + wincode::SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        let pt = self.primary_tree.clone();
-        let st = self.secondary_tree.clone();
-        let f = delete_transaction_func(st, pt);
-        self.perform_delete(value, f)
+        self.perform_delete(value, |db, encoded_value| {
+            delete_transaction_func(db, encoded_value, SECONDARY_TABLE, PRIMARY_TABLE)
+        })
     }
 }
 
 // --- Private Helper Methods ---
 
-/// function generator for set transaction
 fn set_transaction_func(
-    t1: Tree,
-    t2: Tree,
-) -> impl FnOnce(Vec<u8>, Vec<u8>, u128) -> Result<bool, TransactionError<Error>> + Send + 'static {
-    move |key: Vec<u8>, value: Vec<u8>, timestamp: u128| -> Result<bool, TransactionError<Error>> {
-        let encoded_key_payload = wincode::serialize(&(key.clone(), timestamp)).map_err(|e| {
-            TransactionError::Abort(Error::Codec {
-                source: Box::new(e),
-            })
+    db: Arc<Database>,
+    key: Vec<u8>,
+    value: Vec<u8>,
+    timestamp: u128,
+) -> Result<bool, Error> {
+    let encoded_key_payload =
+        wincode::serialize(&(key.clone(), timestamp)).map_err(|e| Error::Codec {
+            source: Box::new(e),
         })?;
-        let encoded_val_payload = wincode::serialize(&(value.clone(), timestamp)).map_err(|e| {
-            TransactionError::Abort(Error::Codec {
-                source: Box::new(e),
-            })
+    let encoded_val_payload =
+        wincode::serialize(&(value.clone(), timestamp)).map_err(|e| Error::Codec {
+            source: Box::new(e),
         })?;
-        (&t1, &t2).transaction(move |(tx1, tx2)| {
-            let is_new;
-            if let Some(old_payload_ivec) = tx1.get(key.as_slice())? {
-                is_new = false;
-                let (old_val_bytes, _): (Vec<u8>, u128) = wincode::deserialize(&old_payload_ivec)
-                    .map_err(|e| {
-                    ConflictableTransactionError::Abort(Error::Codec {
-                        source: Box::new(e),
-                    })
+
+    let write_txn = db.begin_write()?;
+    let is_new = {
+        let mut tx1 = write_txn.open_table(PRIMARY_TABLE)?;
+        let mut tx2 = write_txn.open_table(SECONDARY_TABLE)?;
+
+        let old_val_bytes = if let Some(guard) = tx1.get(key.as_slice())? {
+            let (old_val, _): (Vec<u8>, u128) =
+                wincode::deserialize(guard.value()).map_err(|e| Error::Codec {
+                    source: Box::new(e),
                 })?;
-                tx2.remove(old_val_bytes.as_slice())?;
-            } else {
-                is_new = true;
-            }
+            Some(old_val)
+        } else {
+            None
+        };
+        let is_new = old_val_bytes.is_none();
+        if let Some(old_val) = old_val_bytes {
+            tx2.remove(old_val.as_slice())?;
+        }
 
-            tx1.insert(key.as_slice(), IVec::from(encoded_val_payload.clone()))?;
-            tx2.insert(value.as_slice(), IVec::from(encoded_key_payload.clone()))?;
-
-            Ok(is_new)
-        })
-    }
+        tx1.insert(key.as_slice(), encoded_val_payload.as_slice())?;
+        tx2.insert(value.as_slice(), encoded_key_payload.as_slice())?;
+        is_new
+    };
+    write_txn.commit()?;
+    Ok(is_new)
 }
 
-/// function generator for delete transaction
 fn delete_transaction_func(
-    t1: Tree,
-    t2: Tree,
-) -> impl FnOnce(Vec<u8>) -> Result<Option<Vec<u8>>, TransactionError<Error>> + Send + 'static {
-    move |key: Vec<u8>| -> Result<Option<Vec<u8>>, TransactionError<Error>> {
-        (&t1, &t2).transaction(move |(tx1, tx2)| {
-            if let Some(payload_ivec) = tx1.remove(key.as_slice())? {
-                let (inverse_key_bytes, _): (Vec<u8>, u128) = wincode::deserialize(&payload_ivec)
-                    .map_err(|e| {
-                    ConflictableTransactionError::Abort(Error::Codec {
-                        source: Box::new(e),
-                    })
+    db: Arc<Database>,
+    key: Vec<u8>,
+    t1_def: TableDefinition<'static, &'static [u8], &'static [u8]>,
+    t2_def: TableDefinition<'static, &'static [u8], &'static [u8]>,
+) -> Result<Option<Vec<u8>>, Error> {
+    let write_txn = db.begin_write()?;
+    let deleted = {
+        let mut tx1 = write_txn.open_table(t1_def)?;
+        let mut tx2 = write_txn.open_table(t2_def)?;
+        let inverse_key = if let Some(guard) = tx1.remove(key.as_slice())? {
+            let (inverse_key_bytes, _): (Vec<u8>, u128) = wincode::deserialize(guard.value())
+                .map_err(|e| Error::Codec {
+                    source: Box::new(e),
                 })?;
-                tx2.remove(inverse_key_bytes.as_slice())?;
-                Ok(Some(inverse_key_bytes))
-            } else {
-                Ok(None)
-            }
-        })
-    }
+            Some(inverse_key_bytes)
+        } else {
+            None
+        };
+        if let Some(ref inv) = inverse_key {
+            tx2.remove(inv.as_slice())?;
+        }
+        inverse_key
+    };
+    write_txn.commit()?;
+    Ok(deleted)
 }

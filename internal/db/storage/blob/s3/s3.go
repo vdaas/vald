@@ -18,11 +18,10 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/vdaas/vald/internal/backoff"
 	"github.com/vdaas/vald/internal/db/storage/blob"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/reader"
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/writer"
 	"github.com/vdaas/vald/internal/errors"
 	"github.com/vdaas/vald/internal/io"
@@ -33,8 +32,8 @@ type client struct {
 	eg                   errgroup.Group
 	reader               reader.Reader
 	writer               writer.Writer
-	session              *session.Session
-	service              *s3.S3
+	session              *s3sdk.S3
+	service              *s3sdk.S3
 	bucket               string
 	readerBackoffOpts    []backoff.Option
 	maxPartSize          int64
@@ -55,7 +54,7 @@ func New(opts ...Option) (b blob.Bucket, err error) {
 		return nil, errors.NewErrInvalidOption("session", c.session)
 	}
 
-	c.service = s3.New(c.session)
+	c.service = c.session
 
 	if c.writer == nil {
 		c.writer = writer.New(

@@ -19,6 +19,7 @@ on:
     paths:
       - "internal/config/**"
       - "!internal/config/**/*_test.go"
+permissions: {}
 defaults:
   run:
     shell: bash

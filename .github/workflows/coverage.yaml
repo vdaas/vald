@@ -30,6 +30,7 @@ on:
       - "pkg/**"
       - "cmd/**"
   workflow_dispatch: {}
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -79,18 +80,27 @@ jobs:
       - name: Upload coverage report to deepsource
         run: |
           mv ./coverage.out ./cover.out
-          # pipefail comes from the workflow-wide `defaults.run.shell: bash`, so a failed curl
-          # cannot feed sh an empty script (which would exit 0 and end the retry loop)
-          # the installer fetches the binary from GitHub without retrying; retry on transient 5xx
-          ok=0
-          for i in 1 2 3 4 5; do
-            if curl --retry 10 --retry-connrefused --retry-delay 2 -fsSL https://deepsource.io/cli | sh; then
-              ok=1
-              break
-            fi
-            if [ "$i" -lt 5 ]; then sleep $((i * 5)); fi
-          done
-          [ "$ok" = 1 ] || { echo "the deepsource CLI could not be installed" >&2; exit 1; }
+          DEEPSOURCE_VERSION="0.10.2"
+          case "$(uname -m)" in
+            x86_64|amd64)
+              ARCHIVE="deepsource_${DEEPSOURCE_VERSION}_linux_amd64.tar.gz"
+              SHA256="031efbf3326b26af63bbb962a093f4d532fa1a096aa9fd4b08095f2aa85042a8"
+              ;;
+            aarch64|arm64)
+              ARCHIVE="deepsource_${DEEPSOURCE_VERSION}_linux_arm64.tar.gz"
+              SHA256="8503b24a94c234b7efcf746e53867a5873b11c34aa876c39aedbc5c475b7dd34"
+              ;;
+            *)
+              echo "Unsupported architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          URL="https://github.com/DeepSourceCorp/cli/releases/download/v${DEEPSOURCE_VERSION}/${ARCHIVE}"
+          curl --retry 10 --retry-connrefused --retry-delay 2 -fsSL -o "/tmp/${ARCHIVE}" "${URL}"
+          printf '%s  /tmp/%s\n' "${SHA256}" "${ARCHIVE}" | sha256sum -c -
+          mkdir -p ./bin
+          tar -xzf "/tmp/${ARCHIVE}" -C ./bin deepsource
+          rm -f "/tmp/${ARCHIVE}"
           ./bin/deepsource report --analyzer test-coverage --key go --value-file ./cover.out
         env:
           DEEPSOURCE_DSN: ${{ secrets.DEEPSOURCE_DSN }}

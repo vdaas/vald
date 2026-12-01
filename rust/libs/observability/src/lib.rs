@@ -17,4 +17,4 @@ pub mod macros;
 pub mod observability;
 
 #[doc(hidden)]
-pub use paste;
+pub use pastey;

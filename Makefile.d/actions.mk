@@ -30,3 +30,18 @@ list/actions:
 update/actions:
 	$(call update-github-actions, $(ACTIONS_LIST))
 	@$(MAKE) --no-print-directory pinact/lint
+
+.PHONY: github/openssf/settings/check
+## audit live GitHub repository OpenSSF security settings
+github/openssf/settings/check:
+	@"$(ROOTDIR)/hack/github/apply-openssf-settings.sh" --check
+
+.PHONY: github/openssf/settings/dry-run
+## print GitHub API commands that would apply OpenSSF security settings
+github/openssf/settings/dry-run:
+	@"$(ROOTDIR)/hack/github/apply-openssf-settings.sh" --dry-run
+
+.PHONY: github/openssf/settings/apply
+## apply OpenSSF repository and branch protection settings via gh CLI
+github/openssf/settings/apply:
+	@"$(ROOTDIR)/hack/github/apply-openssf-settings.sh" --apply

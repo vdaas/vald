@@ -30,6 +30,26 @@ jobs:
     with:
       target: operator
     uses: ./.github/workflows/_docker-image.yaml
+  attest:
+    secrets:
+      DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_PASS }}
+      DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+      PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+      PACKAGE_USER: ${{ secrets.PACKAGE_USER }}
+    permissions:
+      attestations: write
+      contents: read
+      id-token: write
+      packages: write
+    with:
+      alter_image_name: ${{ needs.build.outputs.alter_image_name }}
+      image_name: ${{ needs.build.outputs.image_name }}
+      primary_tag: ${{ needs.build.outputs.primary_tag }}
+    uses: ./.github/workflows/_docker-image-sign.yaml
+    if: "!cancelled() && needs.build.outputs.merge_succeeded == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')"
+    needs:
+      - build
+permissions: {}
 name: "Build docker image: operator"
 on:
   push:
@@ -48,6 +68,7 @@ on:
       - "!**/*_test.go"
       - .github/actions/docker-build/action.yaml
       - .github/actions/prepare-docker-build/action.yaml
+      - .github/workflows/_docker-image-sign.yaml
       - .github/workflows/_docker-image.yaml
       - .github/workflows/dockers-operator-image.yaml
       - Makefile
@@ -166,6 +187,7 @@ on:
       - "!**/*_test.go"
       - .github/actions/docker-build/action.yaml
       - .github/actions/prepare-docker-build/action.yaml
+      - .github/workflows/_docker-image-sign.yaml
       - .github/workflows/_docker-image.yaml
       - .github/workflows/dockers-operator-image.yaml
       - Makefile

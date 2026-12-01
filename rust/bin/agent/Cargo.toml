@@ -24,9 +24,8 @@ edition = "2024"
 algorithm = { version = "0.1.0", path = "../../libs/algorithm" }
 qbg = { version = "0.1.0", path = "../../libs/algorithms/qbg" }
 anyhow = "1.0.104"
-chrono = "0.4.45"
 config = "0.15.25"
-flexi_logger = "0.31"
+flexi_logger = "0.32"
 futures = "0.3.33"
 http = "1.4.2"
 log = "0.4"

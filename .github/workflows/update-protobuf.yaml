@@ -22,6 +22,7 @@ on:
   #     - "v*.*.*"
   #     - "*.*.*-*"
   #     - "v*.*.*-*"
+permissions: {}
 jobs:
   dump-contexts-to-log:
     timeout-minutes: 30

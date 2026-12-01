@@ -53,7 +53,7 @@ pub enum InstrumentKind {
 macro_rules! instrument {
     (InstrumentKind::Counter, $typ:ty, $name:expr, $disc:expr, $unit:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _counter>]($name) // typ = f64 or u64
             .with_description($disc)
@@ -64,7 +64,7 @@ macro_rules! instrument {
 
     (InstrumentKind::Counter, $typ:ty, $name:expr, $disc:expr, $unit:expr, $measurement:expr, $key_value:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _observable_counter>]($name) // typ = f64 or u64
             .with_description($disc)
@@ -78,7 +78,7 @@ macro_rules! instrument {
 
     (InstrumentKind::UpdownCounter, $typ:ty, $name:expr, $disc:expr, $unit:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _up_down_counter>]($name) // typ = f64 or i64
             .with_description($disc)
@@ -89,7 +89,7 @@ macro_rules! instrument {
 
     (InstrumentKind::UpdownCounter, $typ:ty, $name:expr, $disc:expr, $unit:expr, $measurement:expr, $key_value:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _observable_up_down_counter>]($name) // typ = f64 or i64
             .with_description($disc)
@@ -103,7 +103,7 @@ macro_rules! instrument {
 
     (InstrumentKind::Histogram, $typ:ty, $name:expr, $disc:expr, $unit:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _histogram>]($name) // typ = f64 or i64
             .with_description($disc)
@@ -114,7 +114,7 @@ macro_rules! instrument {
 
     (InstrumentKind::Gauge, $typ:ty, $name:expr, $disc:expr, $unit:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _gauge>]($name) // typ = f64 or i64 or u64
             .with_description($disc)
@@ -125,7 +125,7 @@ macro_rules! instrument {
 
     (InstrumentKind::Gauge, $typ:ty, $name:expr, $disc:expr, $unit:expr, $measurement:expr, $key_value:expr) => {{
         let meter = meter!();
-        $crate::paste::paste! {
+        $crate::pastey::paste! {
           meter
             .[<$typ _observable_gauge>]($name) // typ = f64 or u64 or u64
             .with_description($disc)

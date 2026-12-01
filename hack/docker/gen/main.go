@@ -99,7 +99,9 @@ const (
 	aptInstallFlags = "-y --no-install-recommends --fix-missing"
 
 	// ubuntuVersionPathName is the versions/ file that pins the ubuntu builder tag.
-	ubuntuVersionPathName = "UBUNTU_VERSION"
+	ubuntuVersionPathName      = "UBUNTU_VERSION"
+	operatorSDKVersionPathName = "OPERATOR_SDK_VERSION"
+	defaultOperatorSDKVersion  = "v1.42"
 
 	// shellStrictOptsKey carries the canonical shell option set from the Makefile
 	// (`SHELL_STRICT_OPTS`, the single source of truth for every shell this repo
@@ -258,6 +260,12 @@ var docker = template.Must(template.New("Dockerfile").Funcs(template.FuncMap{
 		}
 		return "\"" + strings.Join(entries, "\", \"") + "\""
 	},
+	"PinImage": func(image, tag string) string {
+		return pinImageRef(image + ":" + tag)
+	},
+	"PinExtraImage": func(ref string) string {
+		return pinExtraImageRef(ref)
+	},
 	"ContainerName": func(c ContainerType) string {
 		return c.String()
 	},
@@ -269,7 +277,7 @@ var docker = template.Must(template.New("Dockerfile").Funcs(template.FuncMap{
 
 {{- if .AliasImage }}
 # skipcq: DOK-DL3007
-FROM {{.BuilderImage}}:{{.BuilderTag}} AS {{.BuildStageName}}
+FROM {{PinImage .BuilderImage .BuilderTag}} AS {{.BuildStageName}}
 {{- if .AliasRunCommands }}
 # hadolint ignore=DL3017,DL3018
 # skipcq: DOK-DL3017,DOK-DL3018
@@ -281,10 +289,10 @@ ARG {{$key}}={{$value}}
 {{- end}}
 {{- range $image := .ExtraImages }}
 # skipcq: DOK-DL3026,DOK-DL3007
-FROM {{$image}}
+FROM {{PinExtraImage $image}}
 {{- end}}
 # skipcq: DOK-DL3026,DOK-DL3007
-FROM {{.BuilderImage}}:{{.BuilderTag}}{{if not (eq (ContainerName .ContainerType) "%s")}} AS {{.BuildStageName}} {{- end}}
+FROM {{PinImage .BuilderImage .BuilderTag}}{{if not (eq (ContainerName .ContainerType) "%s")}} AS {{.BuildStageName}} {{- end}}
 LABEL maintainer="{{.Maintainer}}"
 # skipcq: DOK-DL3002
 USER {{.BuildUser}}
@@ -345,7 +353,7 @@ RUN {{RunMounts .RunMounts}} \
     && {{RunCommands .RunCommands}}
 {{- if not (eq (ContainerName .ContainerType) "%s")}}
 # skipcq: DOK-DL3026,DOK-DL3007
-FROM {{.RuntimeImage}}:{{.RuntimeTag}}
+FROM {{PinImage .RuntimeImage .RuntimeTag}}
 LABEL maintainer="{{.Maintainer}}"
 COPY --from=builder {{.BinDir}}/{{.AppName}} {{.BinDir}}/{{.AppName}}
 {{- if .ConfigExists }}
@@ -369,9 +377,10 @@ ENTRYPOINT ["{{.BinDir}}/{{.AppName}}"]
 
 type (
 	Workflow struct {
-		Jobs Jobs   `yaml:"jobs"`
-		Name string `yaml:"name"`
-		On   On     `yaml:"on"`
+		Jobs        Jobs              `yaml:"jobs"`
+		Permissions map[string]string `yaml:"permissions"`
+		Name        string            `yaml:"name"`
+		On          On                `yaml:"on"`
 	}
 
 	On struct {
@@ -396,7 +405,8 @@ type (
 	}
 
 	Jobs struct {
-		Build Build `yaml:"build"`
+		Build  Build   `yaml:"build"`
+		Attest *Attest `yaml:"attest,omitempty"`
 	}
 
 	Build struct {
@@ -404,6 +414,21 @@ type (
 		Permissions map[string]string `yaml:"permissions"`
 		With        With              `yaml:"with"`
 		Uses        string            `yaml:"uses"`
+	}
+
+	Attest struct {
+		Secrets     map[string]string `yaml:"secrets,omitempty"`
+		Permissions map[string]string `yaml:"permissions"`
+		With        AttestWith        `yaml:"with"`
+		Uses        string            `yaml:"uses"`
+		If          string            `yaml:"if,omitempty"`
+		Needs       []string          `yaml:"needs,omitempty"`
+	}
+
+	AttestWith struct {
+		AlterImageName string `yaml:"alter_image_name"`
+		ImageName      string `yaml:"image_name"`
+		PrimaryTag     string `yaml:"primary_tag"`
 	}
 
 	With struct {
@@ -848,6 +873,7 @@ on:
       - ".github/actions/docker-build/action.yaml"
       - ".github/actions/prepare-docker-build/action.yaml"
       - ".github/workflows/_docker-image.yaml"
+      - ".github/workflows/_docker-image-sign.yaml"
       - ".github/workflows/dockers-`+data.Name+`-image.yaml"
       - "dockers/`+data.PackageDir+`/Dockerfile"
       - "hack/docker/gen/main.go"
@@ -879,14 +905,39 @@ jobs:
 	workflow.On.PullRequest.Paths = slices.Compact(workflow.On.PullRequest.Paths)
 	workflow.On.PullRequestTarget.Paths = workflow.On.PullRequest.Paths
 	workflow.Jobs.Build.With.Platforms = data.BuildPlatforms
+	workflow.Permissions = map[string]string{}
 	workflow.Jobs.Build.Permissions = map[string]string{
-		"contents": "read", "security-events": "write",
+		"contents":        "read",
+		"security-events": "write",
 	}
 	//nolint:gosec // GitHub Actions expressions, not credential values.
 	workflow.Jobs.Build.Secrets = map[string]string{
 		"PACKAGE_USER": "${{ secrets.PACKAGE_USER }}", "PACKAGE_TOKEN": "${{ secrets.PACKAGE_TOKEN }}",
 		"DOCKERHUB_USER": "${{ secrets.DOCKERHUB_USER }}", "DOCKERHUB_PASS": "${{ secrets.DOCKERHUB_PASS }}",
 		"SLACK_NOTIFY_WEBHOOK_URL": "${{ secrets.SLACK_NOTIFY_WEBHOOK_URL }}",
+	}
+	workflow.Jobs.Attest = &Attest{
+		If:    "!cancelled() && needs.build.outputs.merge_succeeded == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')",
+		Needs: []string{"build"},
+		Uses:  "./.github/workflows/_docker-image-sign.yaml",
+		Permissions: map[string]string{
+			"contents":     "read",
+			"id-token":     "write",
+			"attestations": "write",
+			"packages":     "write",
+		},
+		With: AttestWith{
+			AlterImageName: "${{ needs.build.outputs.alter_image_name }}",
+			ImageName:      "${{ needs.build.outputs.image_name }}",
+			PrimaryTag:     "${{ needs.build.outputs.primary_tag }}",
+		},
+		//nolint:gosec // GitHub Actions expressions, not credential values.
+		Secrets: map[string]string{
+			"PACKAGE_USER":   "${{ secrets.PACKAGE_USER }}",
+			"PACKAGE_TOKEN":  "${{ secrets.PACKAGE_TOKEN }}",
+			"DOCKERHUB_USER": "${{ secrets.DOCKERHUB_USER }}",
+			"DOCKERHUB_PASS": "${{ secrets.DOCKERHUB_PASS }}",
+		},
 	}
 	workflowYAML, err := yaml.Marshal(workflow)
 	if err != nil {
@@ -1051,21 +1102,69 @@ func main() {
 // (loadVersions) and falls back to defaultUbuntuVersion for standalone runs.
 var ubuntuVersion = defaultUbuntuVersion
 
+// operatorSDKVersion comes from versions/OPERATOR_SDK_VERSION (loadVersions).
+var operatorSDKVersion = defaultOperatorSDKVersion
+
 // buildkitVersion and syftScannerVersion are pinned (never master/edge) and
 // bumped by `make update/buildkit update/buildkit-syft-scanner` via versions/.
 var buildkitVersion, syftScannerVersion string
+
+// externalImageDigests pins external base images by immutable manifest digest
+// for reproducible builds and OpenSSF Scorecard Pinned-Dependencies compliance.
+// Internal Vald buildbase images (:nightly) remain tag-referenced intentionally.
+var externalImageDigests = map[string]string{
+	// renovate: datasource=docker depName=gcr.io/distroless/static versioning=docker
+	"gcr.io/distroless/static:nonroot": "sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5",
+	// renovate: datasource=docker depName=gcr.io/distroless/cc-debian12 versioning=docker
+	"gcr.io/distroless/cc-debian12:nonroot": "sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f",
+	// renovate: datasource=docker depName=ubuntu versioning=ubuntu
+	"ubuntu:24.04": "sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
+	// renovate: datasource=docker depName=moby/buildkit versioning=semver
+	"moby/buildkit:v0.35.1": "sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c",
+	// renovate: datasource=docker depName=docker/buildkit-syft-scanner versioning=semver
+	"docker/buildkit-syft-scanner:1.13.0": "sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430",
+	// renovate: datasource=docker depName=tonistiigi/binfmt versioning=docker
+	"tonistiigi/binfmt:master": "sha256:de293ee92375004d4b785bf906f563ea0e122354f7c2366aebfee55766093d69",
+	// renovate: datasource=docker depName=quay.io/operator-framework/helm-operator versioning=semver
+	"quay.io/operator-framework/helm-operator:v1.42": "sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1",
+}
+
+func pinImageRef(ref string) string {
+	if digest, ok := externalImageDigests[ref]; ok && digest != "" {
+		return ref + "@" + digest
+	}
+	if !strings.HasPrefix(ref, "ghcr.io/vdaas/vald/") {
+		log.Warnf("external image %q is not pinned in externalImageDigests; update hack/docker/gen/main.go", ref)
+	}
+	return ref
+}
+
+func pinExtraImageRef(spec string) string {
+	ref, rest, hasStage := strings.Cut(spec, " ")
+	resolved := strings.ReplaceAll(ref, "${OPERATOR_SDK_VERSION}", operatorSDKVersion)
+	if digest, ok := externalImageDigests[resolved]; ok && digest != "" {
+		if hasStage {
+			return resolved + "@" + digest + " " + rest
+		}
+		return resolved + "@" + digest
+	}
+	if !strings.HasPrefix(resolved, "ghcr.io/vdaas/vald/") {
+		log.Warnf("external extra image %q is not pinned in externalImageDigests; update hack/docker/gen/main.go", resolved)
+	}
+	return spec
+}
 
 func loadVersions(rootDir string) error {
 	for name, v := range map[string]*string{
 		"BUILDKIT_VERSION":              &buildkitVersion,
 		"BUILDKIT_SYFT_SCANNER_VERSION": &syftScannerVersion,
 		"UBUNTU_VERSION":                &ubuntuVersion,
+		"OPERATOR_SDK_VERSION":          &operatorSDKVersion,
 	} {
 		b, err := file.ReadFile(file.Join(rootDir, "versions", name))
 		if err != nil {
-			if name == ubuntuVersionPathName {
-				// keep defaultUbuntuVersion: the file is not required for the
-				// images that do not use the ubuntu builder stage.
+			if name == ubuntuVersionPathName || name == operatorSDKVersionPathName {
+				// keep fallback defaults for standalone test runs without versions files.
 				continue
 			}
 			return errors.Wrapf(err, "failed to read versions/%s", name)
@@ -1216,14 +1315,11 @@ func run() error {
 			AppName:       "helm-operator",
 			PackageDir:    "operator/helm",
 			ContainerType: HelmOperator,
-			Arguments: map[string]string{
-				"OPERATOR_SDK_VERSION": "latest",
-			},
 			ExtraCopies: []string{
 				"--from=operator " + usrLocalBinaryDir + "/${APP_NAME} {{$.BinDir}}/${APP_NAME}",
 			},
 			ExtraImages: []string{
-				"quay.io/operator-framework/helm-operator:${OPERATOR_SDK_VERSION} AS operator",
+				"quay.io/operator-framework/helm-operator:" + operatorSDKVersion + " AS operator",
 			},
 			ExtraPackages: []string{"upx"},
 			Preprocess: []string{
@@ -1291,7 +1387,7 @@ func run() error {
 			ContainerType: Other,
 			PackageDir:    buildbase,
 			BuilderImage:  "ubuntu",
-			BuilderTag:    "latest",
+			BuilderTag:    ubuntuVersion,
 		},
 		vald + "-" + buildkit: {
 			AppName:       buildkit,

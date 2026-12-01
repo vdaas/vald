@@ -25,7 +25,7 @@ pub enum ConfigError {
     #[error("failed to open config file: {0}")]
     Io(#[from] std::io::Error),
     #[error("failed to parse yaml config: {0}")]
-    Yaml(#[from] serde_yaml::Error),
+    Yaml(#[source] Box<serde_saphyr::Error>),
     #[error("invalid duration: nanos must be less than 1e9")]
     InvalidDurationNanos,
     #[error("invalid database path: {0}")]
@@ -49,19 +49,13 @@ impl DurationConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct TracerConfig {
     #[serde(default)]
     pub enabled: bool,
 }
 
-impl Default for TracerConfig {
-    fn default() -> Self {
-        Self { enabled: false }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct MeterConfig {
     #[serde(default)]
     pub enabled: bool,
@@ -69,16 +63,6 @@ pub struct MeterConfig {
     pub export_duration: Option<DurationConfig>,
     #[serde(default)]
     pub export_timeout_duration: Option<DurationConfig>,
-}
-
-impl Default for MeterConfig {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            export_duration: None,
-            export_timeout_duration: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -140,7 +124,8 @@ impl Config {
         match path {
             Some(p) => {
                 let f = File::open(p)?;
-                let cfg: Config = serde_yaml::from_reader(f)?;
+                let cfg: Config =
+                    serde_saphyr::from_reader(f).map_err(|e| ConfigError::Yaml(Box::new(e)))?;
                 Ok(cfg)
             }
             None => Ok(Config::default()),
@@ -166,15 +151,12 @@ impl Config {
                     self.database_path
                 )));
             }
-        } else {
-            // If path doesn't exist, check parent
-            if let Some(parent) = path.parent() {
-                if !parent.exists() {
-                    // In many cases we might create it, but let's at least check we can access the parent
-                    // Or just leave it to the application to fail later.
-                    // A simple validation is ensuring it's not empty.
-                }
-            }
+        } else if let Some(parent) = path.parent()
+            && !parent.exists()
+        {
+            // In many cases we might create it, but let's at least check we can access the parent
+            // Or just leave it to the application to fail later.
+            // A simple validation is ensuring it's not empty.
         }
 
         if self.database_path.trim().is_empty() {
@@ -261,8 +243,10 @@ observability:
 
     #[test]
     fn test_validate() {
-        let mut cfg = Config::default();
-        cfg.database_path = "".to_string();
+        let mut cfg = Config {
+            database_path: "".to_string(),
+            ..Default::default()
+        };
         assert!(cfg.validate().is_err());
 
         cfg.database_path = "/tmp/valid_path".to_string();

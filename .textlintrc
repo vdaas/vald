@@ -49,6 +49,7 @@ rules:
     - ngt
     - ngtd
     - onnx
+    - openssf
     - operator
     - rerank
     - sarif
@@ -58,6 +59,7 @@ rules:
     - sptag
     - struct
     - subtest
+    - trivy
     - uint32
     - unexported
     - upsert

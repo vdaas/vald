@@ -18,6 +18,7 @@ on:
   pull_request:
     paths:
       - "**.go"
+permissions: {}
 defaults:
   run:
     shell: bash
