@@ -21,7 +21,7 @@ test: \
 	ngt/install \
 	hdf5/install \
 	certs/gen
-	$(call go-test,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/...)
+	$(call go-test,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/... $(ROOTDIR)/tests/v2/e2e/metrics/...)
 	$(MAKE) certs/clean
 
 .PHONY: test/tparse
@@ -31,7 +31,7 @@ test/tparse: \
 	hdf5/install \
 	certs/gen \
 	tparse/install
-	$(call go-test-tparse,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/...,$@)
+	$(call go-test-tparse,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/... $(ROOTDIR)/tests/v2/e2e/metrics/...,$@)
 	$(MAKE) certs/clean
 
 .PHONY: test/cmd/tparse
@@ -92,7 +92,7 @@ test/gotestfmt: \
 	hdf5/install \
 	certs/gen \
 	gotestfmt/install
-	$(call go-test-gotestfmt,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/...,$@,-showteststatus)
+	$(call go-test-gotestfmt,$(ROOTDIR)/cmd/... $(ROOTDIR)/internal/... $(ROOTDIR)/pkg/... $(ROOTDIR)/tests/v2/e2e/metrics/...,$@,-showteststatus)
 	$(MAKE) certs/clean
 
 .PHONY: test/cmd/gotestfmt
@@ -235,6 +235,13 @@ test/rust/agent: \
 	$(CC_ENV_VARS) \
 	cargo test --manifest-path rust/Cargo.toml --package agent -- handler::common::tests --show-output
 
+.PHONY: test/rust/core
+## run unit tests for pure-rust workspace crates
+test/rust/core: \
+	rust/toolchain/sync
+	$(CC_ENV_VARS) \
+	cargo test --manifest-path rust/Cargo.toml -p observability -p kvs -p vqueue -p meta
+
 .PHONY: test/hack
 ## run tests for hack
 test/hack: \
@@ -339,3 +346,44 @@ test/operator/vald:
 	GOARCH=$(GOARCH) \
 	GOOS=$(GOOS) \
 	go test -shuffle=on -race -mod=readonly -timeout 20m $(ROOTDIR)/pkg/operator/...
+
+.PHONY: test/e2e/metrics
+## run tests for tests/v2/e2e/metrics
+test/e2e/metrics:
+	$(call go-base,test,,,$(GO_TEST_LDFLAGS),,,$(ROOTDIR)/tests/v2/e2e/metrics/...)
+
+.PHONY: test/e2e/metrics/gotestfmt
+## run tests for tests/v2/e2e/metrics and format with gotestfmt
+test/e2e/metrics/gotestfmt: \
+	gotestfmt/install
+	$(SHELL_STRICT); \
+	rm -rf "$(TEST_RESULT_DIR)/$$(echo $@ | sed -e 's%/%-%g')-result.json"; \
+	$(call go-base,test,GODEBUG=$(GODEBUG),-json,$(GO_TEST_LDFLAGS),,,$(ROOTDIR)/tests/v2/e2e/metrics/...,| tee "$(TEST_RESULT_DIR)/$$(echo $@ | sed -e 's%/%-%g')-result.json" | gotestfmt -showteststatus)
+
+.PHONY: test/e2e/crud
+## run unit tests for tests/v2/e2e/crud (-tags e2e)
+test/e2e/crud: \
+	hdf5/install
+	$(call go-base,test,CGO_LDFLAGS="$(TEST_LDFLAGS)",,$(GO_TEST_LDFLAGS),e2e,,$(ROOTDIR)/tests/v2/e2e/crud)
+
+FUZZ_TIME ?= 10s
+
+.PHONY: test/fuzz
+## run Go native fuzz tests across the repository
+test/fuzz:
+	$(SHELL_STRICT); \
+	{ git -C "$(ROOTDIR)" grep -l '^func Fuzz' -- '*_test.go' || true; } | while IFS= read -r file; do \
+		dir="$$(dirname "$$file")"; \
+		skip=0; \
+		check="$$dir"; \
+		while [ "$$check" != "." ] && [ "$$check" != "/" ]; do \
+			if [ -f "$(ROOTDIR)/$$check/go.mod" ]; then skip=1; break; fi; \
+				check="$$(dirname "$$check")"; \
+			done; \
+		if [ "$$skip" -eq 1 ]; then continue; fi; \
+			pkg="./$$dir"; \
+			for fn in $$(grep -oE '^func Fuzz[A-Za-z0-9_]+' "$(ROOTDIR)/$$file" | sed 's/^func //'); do \
+				echo "Fuzzing $$pkg $$fn for $(FUZZ_TIME)..."; \
+				GOPRIVATE=$(GOPRIVATE) CGO_LDFLAGS="" go test -mod=readonly -fuzz="^$${fn}$$" -fuzztime="$(FUZZ_TIME)" -run="^$$" "$(ROOTDIR)/$$pkg"; \
+			done; \
+	done

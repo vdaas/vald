@@ -26,6 +26,7 @@ on:
       - labeled
     paths:
       - "charts/**"
+permissions: {}
 defaults:
   run:
     shell: bash

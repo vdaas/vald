@@ -18,11 +18,11 @@
 
 - Vald Version: v1.8.1
 - Go Version: v1.27.4
-- Rust Version: v1.100.0
+- Rust Version: v1.100.1
 - Docker Version: v29.10.1
 - Kubernetes Version: v1.37.3
 - Helm Version: v4.3.2
-- NGT Version: v2.8.3
+- NGT Version: v2.9.1
 - Faiss Version: v1.16.0
 
 ### Checklist

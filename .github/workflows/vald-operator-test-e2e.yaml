@@ -27,6 +27,7 @@ on:
       - "Makefile"
       - "Makefile.d/**"
       - ".github/workflows/vald-operator-test-e2e.yaml"
+permissions: {}
 defaults:
   run:
     shell: bash

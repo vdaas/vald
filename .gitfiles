@@ -25,9 +25,10 @@
 .gitattributes
 .gitfiles
 .gitguardian.yaml
+.github/CODEOWNERS
 .github/ISSUE_TEMPLATE/bug_report.md
+.github/ISSUE_TEMPLATE/config.yml
 .github/ISSUE_TEMPLATE/feature_request.md
-.github/ISSUE_TEMPLATE/security_issue_report.md
 .github/PULL_REQUEST_TEMPLATE.md
 .github/actions/create-docker-manifest/action.yaml
 .github/actions/deploy-chaos-mesh/action.yaml
@@ -39,13 +40,17 @@
 .github/actions/e2e-deploy-vald-readreplica/action.yaml
 .github/actions/e2e-deploy-vald/action.yaml
 .github/actions/e2e-profile/action.yaml
+.github/actions/e2e-run-scenario/action.yaml
+.github/actions/fetch-benchmarks-baseline/action.yaml
 .github/actions/notify-slack/action.yaml
 .github/actions/prepare-docker-build/action.yaml
+.github/actions/publish-benchmarks/action.yaml
 .github/actions/scan-docker-image/action.yaml
 .github/actions/setup-e2e/action.yaml
 .github/actions/setup-go/action.yaml
 .github/actions/setup-helm/action.yaml
 .github/actions/setup-k3d/action.yaml
+.github/actions/upsert-pr-comment/action.yaml
 .github/actions/wait-for-docker-image/action.yaml
 .github/chatops_commands.md
 .github/chatops_permissions.yaml
@@ -69,7 +74,9 @@
 .github/valdrelease/valdrelease.yaml
 .github/workflows/_detect-ci-container.yaml
 .github/workflows/_docker-image-scan.yaml
+.github/workflows/_docker-image-sign.yaml
 .github/workflows/_docker-image.yaml
+.github/workflows/_e2e-v2.yaml
 .github/workflows/_release-pr.yaml
 .github/workflows/_update-protobuf.yaml
 .github/workflows/backport.yaml
@@ -110,9 +117,13 @@
 .github/workflows/dockers-operator-image.yaml
 .github/workflows/dockers-readreplica-rotate-image.yaml
 .github/workflows/e2e-max-dim.yaml
+.github/workflows/e2e-v2-daily-benchmark.yaml
+.github/workflows/e2e-v2-main-benchmark.yaml
+.github/workflows/e2e-v2-pr-benchmark.yaml
 .github/workflows/e2e.v2.yaml
 .github/workflows/format.yaml
 .github/workflows/fossa.yaml
+.github/workflows/fuzz.yaml
 .github/workflows/github-actions-workflow-linter.yaml
 .github/workflows/helm-lint.yaml
 .github/workflows/helm.yaml
@@ -123,6 +134,7 @@
 .github/workflows/reviewdog-k8s.yaml
 .github/workflows/reviewdog-markdown.yaml
 .github/workflows/reviewdog.yaml
+.github/workflows/scorecard.yaml
 .github/workflows/semver-major-minor.yaml
 .github/workflows/semver-patch.yaml
 .github/workflows/test-hack.yaml
@@ -134,6 +146,7 @@
 .github/workflows/update-web-docs.yaml
 .github/workflows/vald-operator-test-e2e.yaml
 .github/workflows/vald-operator-test.yaml
+.github/workflows/vulnerability-scan.yaml
 .gitignore
 .golangci.json
 .prh.yaml
@@ -153,6 +166,7 @@ AGENTS.md
 CHANGELOG.md
 CODE_OF_CONDUCT.md
 CONTRIBUTING.md
+GOVERNANCE.md
 LICENSE
 MAINTAINERS.md
 Makefile
@@ -694,6 +708,7 @@ docs/api/upsert.md
 docs/contributing/coding-style.md
 docs/contributing/contributing-guide.md
 docs/contributing/development.md
+docs/contributing/openssf-best-practices.md
 docs/contributing/reviewer-guideline.md
 docs/contributing/unit-test-guideline.md
 docs/overview/about-vald.md
@@ -775,6 +790,7 @@ hack/cspell/main_test.go
 hack/docker/gen/main.go
 hack/docker/gen/main_test.go
 hack/git/hooks/pre-commit
+hack/github/apply-openssf-settings.sh
 hack/go.mod.default
 hack/go.tools
 hack/gorules/rules.go
@@ -881,6 +897,7 @@ internal/client/v1/client/vald/option_test.go
 internal/client/v1/client/vald/vald.go
 internal/client/v1/client/vald/vald_test.go
 internal/compress/compress.go
+internal/compress/compress_fuzz_test.go
 internal/compress/compress_test.go
 internal/compress/doc.go
 internal/compress/gob.go
@@ -930,6 +947,7 @@ internal/config/client_test.go
 internal/config/compress.go
 internal/config/compress_test.go
 internal/config/config.go
+internal/config/config_fuzz_test.go
 internal/config/config_test.go
 internal/config/corrector.go
 internal/config/corrector_test.go
@@ -985,6 +1003,7 @@ internal/config/transport.go
 internal/config/transport_test.go
 internal/conv/conv.go
 internal/conv/conv_bench_test.go
+internal/conv/conv_fuzz_test.go
 internal/conv/conv_test.go
 internal/conv/doc.go
 internal/core/algorithm/algorithm.go
@@ -1106,6 +1125,7 @@ internal/db/storage/blob/s3/writer/writer_mock.go
 internal/db/storage/blob/s3/writer/writer_test.go
 internal/encoding/json/doc.go
 internal/encoding/json/json.go
+internal/encoding/json/json_fuzz_test.go
 internal/encoding/json/json_test.go
 internal/errors/agent.go
 internal/errors/agent_test.go
@@ -1714,6 +1734,7 @@ internal/tls/tls_bench_test.go
 internal/tls/tls_test.go
 internal/unit/doc.go
 internal/unit/unit.go
+internal/unit/unit_fuzz_test.go
 internal/unit/unit_test.go
 internal/version/doc.go
 internal/version/version.go
@@ -2477,6 +2498,7 @@ tests/v2/e2e/crud/grpc_test.go
 tests/v2/e2e/crud/http_test.go
 tests/v2/e2e/crud/index_test.go
 tests/v2/e2e/crud/kubernetes_test.go
+tests/v2/e2e/crud/metrics_export_test.go
 tests/v2/e2e/crud/modification_test.go
 tests/v2/e2e/crud/object_test.go
 tests/v2/e2e/crud/recall_qps_test.go
@@ -2489,6 +2511,8 @@ tests/v2/e2e/dataset/x1b/loader.go
 tests/v2/e2e/dataset/x1b/loader_test.go
 tests/v2/e2e/hdf5/hdf5.go
 tests/v2/e2e/hdf5/hdf5_test.go
+tests/v2/e2e/metrics/diff.go
+tests/v2/e2e/metrics/diff_test.go
 tests/v2/e2e/metrics/exemplar.go
 tests/v2/e2e/metrics/exemplar_test.go
 tests/v2/e2e/metrics/histogram.go
@@ -2498,11 +2522,15 @@ tests/v2/e2e/metrics/interface.go
 tests/v2/e2e/metrics/metrics.go
 tests/v2/e2e/metrics/metrics_bench_test.go
 tests/v2/e2e/metrics/metrics_test.go
+tests/v2/e2e/metrics/noise.go
+tests/v2/e2e/metrics/noise_test.go
 tests/v2/e2e/metrics/option.go
 tests/v2/e2e/metrics/presenter.go
 tests/v2/e2e/metrics/presenter_test.go
 tests/v2/e2e/metrics/recall.go
 tests/v2/e2e/metrics/recall_test.go
+tests/v2/e2e/metrics/report.go
+tests/v2/e2e/metrics/report_test.go
 tests/v2/e2e/metrics/scale.go
 tests/v2/e2e/metrics/scale_test.go
 tests/v2/e2e/metrics/shard.go

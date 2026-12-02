@@ -27,6 +27,7 @@ on:
     paths:
       - "apis/proto/**"
       - "versions/GO_VERSION"
+permissions: {}
 defaults:
   run:
     shell: bash

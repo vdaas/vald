@@ -18,9 +18,9 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/vdaas/vald/internal/backoff"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/reader"
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/writer"
 	"github.com/vdaas/vald/internal/errors"
 	"github.com/vdaas/vald/internal/sync/errgroup"
@@ -115,7 +115,7 @@ func TestWithErrGroup(t *testing.T) {
 func TestWithSession(t *testing.T) {
 	type T = client
 	type args struct {
-		sess *session.Session
+		sess *s3sdk.S3
 	}
 	type want struct {
 		obj *T
@@ -142,7 +142,7 @@ func TestWithSession(t *testing.T) {
 
 	tests := []test{
 		func() test {
-			sess := new(session.Session)
+			sess := new(s3sdk.S3)
 			return test{
 				name: "set success when sess is not nil",
 				args: args{

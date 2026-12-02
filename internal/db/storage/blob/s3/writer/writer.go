@@ -18,6 +18,7 @@ import (
 	"context"
 	"reflect"
 
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3iface"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 	"github.com/vdaas/vald/internal/errors"
@@ -134,6 +135,11 @@ func (w *writer) upload(ctx context.Context, key string, body io.Reader) (err er
 		w.service,
 		func(u *s3manager.Uploader) {
 			u.PartSize = w.maxPartSize
+			if cli, ok := w.service.(*s3sdk.S3); ok && cli != nil {
+				if calc := cli.Options().RequestChecksumCalculation; calc != 0 {
+					u.RequestChecksumCalculation = calc
+				}
+			}
 		},
 	)
 	input := &s3manager.UploadInput{
@@ -143,7 +149,7 @@ func (w *writer) upload(ctx context.Context, key string, body io.Reader) (err er
 		ContentType: new(w.contentType),
 	}
 
-	res, err := client.UploadWithContext(ctx, input)
+	res, err := client.Upload(ctx, input)
 	if err != nil {
 		log.Errorf("upload failed with error: %s", err)
 		return err

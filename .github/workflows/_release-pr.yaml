@@ -36,6 +36,7 @@ on:
         required: true
       DISPATCH_USER:
         required: true
+permissions: {}
 defaults:
   run:
     shell: bash

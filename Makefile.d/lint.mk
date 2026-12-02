@@ -71,7 +71,7 @@ shell/options/check:
 		echo "ERROR: generated Dockerfile RUN must start with the canonical set instruction (run make dockerfile): $$bad" >&2; \
 		fail=1; \
 	fi; \
-	for f in .devcontainer/postAttachCommand.sh hack/git/hooks/pre-commit; do \
+	for f in .devcontainer/postAttachCommand.sh hack/git/hooks/pre-commit hack/github/apply-openssf-settings.sh; do \
 		grep -qxF '$(SHELL_STRICT)' "$(ROOTDIR)/$$f" \
 		|| { echo "ERROR: $$f must declare '$(SHELL_STRICT)'" >&2; fail=1; }; \
 	done; \
@@ -166,6 +166,10 @@ options/check: options/vars/check
 			echo "ERROR: $$f has $$runs job(s) but $$tmo timeout-minutes (every job must set one)" >&2; \
 			fail=1; \
 		fi; \
+		if ! git -C $(ROOTDIR) grep -qE '^permissions:' -- "$$f"; then \
+			echo "ERROR: $$f is missing top-level 'permissions:' declaration (least privilege)" >&2; \
+			fail=1; \
+		fi; \
 	done; \
 	bad=$$(git -C $(ROOTDIR) grep -n 'apt-get install' -- dockers | grep -vF "$(DOCKER_APT_INSTALL_LINE)" || true); \
 	if [ -n "$$bad" ]; then \
@@ -178,10 +182,12 @@ options/check: options/vars/check
 		fail=1; \
 	fi; \
 	uv=$$(cat "$(ROOTDIR)/$(UBUNTU_VERSION_FILE)"); \
-	if ! grep -qE "^FROM ubuntu:$$uv( |$$)" "$(ROOTDIR)/dockers/dev/Dockerfile"; then \
-		echo "ERROR: dockers/dev/Dockerfile builder base must be ubuntu:$$uv from $(UBUNTU_VERSION_FILE) (run make dockerfile)" >&2; \
-		fail=1; \
-	fi; \
+	for df in dockers/dev/Dockerfile dockers/buildbase/Dockerfile; do \
+		if ! grep -qE "^FROM ubuntu:$$uv@sha256:[0-9a-f]{64}( |$$)" "$(ROOTDIR)/$$df"; then \
+			echo "ERROR: $$df builder base must be digest-pinned ubuntu:$$uv from $(UBUNTU_VERSION_FILE) (run make dockerfile)" >&2; \
+			fail=1; \
+		fi; \
+	done; \
 	for f in $$(git -C $(ROOTDIR) ls-files ':(glob)dockers/**/Dockerfile'); do \
 		for name in $$(grep -oE '^ARG[[:space:]]+[A-Za-z_][A-Za-z0-9_]*' "$(ROOTDIR)/$$f" | awk '{print $$2}'); do \
 			case "$$name" in BUILDKIT_SBOM_SCAN_STAGE|BUILDKIT_SBOM_SCAN_CONTEXT) continue ;; esac; \
@@ -189,7 +195,7 @@ options/check: options/vars/check
 				|| { echo "ERROR: $$f declares ARG $$name but never expands it (dead declaration: generated args follow the instructions that use them)" >&2; fail=1; }; \
 			done; \
 	done; \
-	extra_args=$$(git -C $(ROOTDIR) grep -hoE -- '--build-arg [A-Za-z_][A-Za-z0-9_]*' -- Makefile.d/docker.mk \
+	extra_args=$$({ git -C "$(ROOTDIR)" grep -hoE -- '--build-arg [A-Za-z_][A-Za-z0-9_]*' -- Makefile.d/docker.mk || true; } \
 		| sed 's/--build-arg //' | sort -u); \
 	for name in $$extra_args; do \
 		git -C $(ROOTDIR) grep -qE "(ARG|ENV)[[:space:]]+$$name([[:space:]=]|$$)" -- ':(glob)dockers/**/Dockerfile' \
@@ -289,3 +295,18 @@ files/cspell: \
 	files \
 	cspell/install
 	@if [ -f "$(ROOTDIR)/.gitfiles" ]; then bunx cspell "$(ROOTDIR)/.gitfiles" --show-suggestions $(CSPELL_EXTRA_OPTIONS); fi
+
+.PHONY: lint/rust
+## run clippy and check for rust workspace crates
+lint/rust: \
+	rust/toolchain/sync
+	$(CC_ENV_VARS) \
+	cargo clippy --manifest-path rust/Cargo.toml --no-deps -p observability -p kvs -p vqueue -p meta --all-targets -- -D warnings
+	$(CC_ENV_VARS) \
+	cargo check --manifest-path rust/Cargo.toml -p proto
+
+.PHONY: security/govulncheck
+## run govulncheck across all Go modules
+security/govulncheck:
+	govulncheck ./...
+	(cd "$(ROOTDIR)/example/client" && govulncheck ./...)

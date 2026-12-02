@@ -1,3 +1,36 @@
 {
-  "extends": ["config:base"]
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "docker:pinDigests",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["dockers/**/Dockerfile"],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "ubuntu",
+        "moby/buildkit",
+        "docker/buildkit-syft-scanner",
+        "quay.io/operator-framework/helm-operator"
+      ],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^hack/docker/gen/main\\.go$/"],
+      "matchStrings": [
+        "//\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\n\\s*\"[^\"]+:(?<currentValue>[^\"]+)\":\\s*\"(?<currentDigest>sha256:[a-f0-9]+)\""
+      ],
+      "datasourceTemplate": "{{#if datasource}}{{datasource}}{{else}}docker{{/if}}"
+    }
+  ]
 }

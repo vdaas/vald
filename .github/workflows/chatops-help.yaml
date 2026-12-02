@@ -17,6 +17,7 @@ name: "ChatOps help"
 on:
   pull_request:
     types: [opened]
+permissions: {}
 defaults:
   run:
     shell: bash

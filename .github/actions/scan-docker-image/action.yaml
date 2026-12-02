@@ -42,7 +42,7 @@ runs:
           echo "files=${ignore_file}" >> "${GITHUB_OUTPUT}"
         fi
     - name: Run vulnerability scanner (table)
-      uses: aquasecurity/trivy-action@master
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: ${{ inputs.image_ref }}
         format: "table"
@@ -52,7 +52,7 @@ runs:
         ignore-unfixed: true
         timeout: 30m
     - name: Run vulnerability scanner (sarif)
-      uses: aquasecurity/trivy-action@master
+      uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
       with:
         image-ref: ${{ inputs.image_ref }}
         format: "sarif"
