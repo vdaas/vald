@@ -23,6 +23,12 @@ import (
 	"github.com/vdaas/vald/pkg/agent/internal/vqueue"
 )
 
+// Queued operation names replayed by the memstore tests.
+const (
+	operationInsert = "insert"
+	operationDelete = "delete"
+)
+
 // TestExistsGetObject_doNotWriteKVS pins that Exists and GetObject are pure reads: an insert that is
 // superseded by a pending delete (dts == its) must not bump the kvs timestamp, and their
 // observable results stay the same.
@@ -453,13 +459,13 @@ func TestSameTimestampOperations(t *testing.T) {
 		timestamp  int64
 		readIndex  bool
 	}{
-		{name: "indexed insert then delete", indexed: true, operations: []string{"insert", "delete"}},
-		{name: "indexed delete then insert", indexed: true, operations: []string{"delete", "insert"}, exists: true, vector: queuedVector, timestamp: timestamp},
-		{name: "unindexed insert then delete", operations: []string{"insert", "delete"}},
-		{name: "unindexed delete then insert", operations: []string{"delete", "insert"}, exists: true, vector: queuedVector, timestamp: timestamp},
+		{name: "indexed insert then delete", indexed: true, operations: []string{operationInsert, operationDelete}},
+		{name: "indexed delete then insert", indexed: true, operations: []string{operationDelete, operationInsert}, exists: true, vector: queuedVector, timestamp: timestamp},
+		{name: "unindexed insert then delete", operations: []string{operationInsert, operationDelete}},
+		{name: "unindexed delete then insert", operations: []string{operationDelete, operationInsert}, exists: true, vector: queuedVector, timestamp: timestamp},
 		{name: "indexed without pending operations", indexed: true, exists: true, vector: indexedVector, timestamp: 100, readIndex: true},
 		{name: "missing without pending operations"},
-		{name: "indexed delete only", indexed: true, operations: []string{"delete"}},
+		{name: "indexed delete only", indexed: true, operations: []string{operationDelete}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -473,12 +479,12 @@ func TestSameTimestampOperations(t *testing.T) {
 			}
 			for _, operation := range tt.operations {
 				switch operation {
-				case "insert":
-					if err := vq.PushInsert(uuid, queuedVector, timestamp); err != nil {
+				case operationInsert:
+					if err = vq.PushInsert(uuid, queuedVector, timestamp); err != nil {
 						t.Fatalf("unexpected error: %v", err)
 					}
-				case "delete":
-					if err := vq.PushDelete(uuid, timestamp); err != nil {
+				case operationDelete:
+					if err = vq.PushDelete(uuid, timestamp); err != nil {
 						t.Fatalf("unexpected error: %v", err)
 					}
 				}
@@ -519,6 +525,100 @@ func TestSameTimestampOperations(t *testing.T) {
 				t.Fatalf("got %v, want %v", ts, tt.timestamp)
 			}
 		})
+	}
+}
+
+func TestExistsGetObjectIndexedNewerThanQueued(t *testing.T) {
+	const uuid = "indexed-newer-than-queued"
+	indexedVector := []float32{1, 2, 3}
+	tests := []struct {
+		name       string
+		operations []string
+		exists     bool
+	}{
+		{name: "insert then delete older than the indexed object", operations: []string{operationInsert, operationDelete}, exists: true},
+		{name: "delete older than the indexed object", operations: []string{operationDelete}, exists: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			const (
+				kts int64 = 200
+				ts  int64 = 100
+				oid       = uint32(1)
+			)
+			kv := kvs.New()
+			vq, err := vqueue.New()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			kv.Set(uuid, oid, kts)
+			for _, operation := range tt.operations {
+				switch operation {
+				case operationInsert:
+					if err = vq.PushInsert(uuid, []float32{4, 5, 6}, ts); err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+				case operationDelete:
+					if err = vq.PushDelete(uuid, ts); err != nil {
+						t.Fatalf("unexpected error: %v", err)
+					}
+				}
+			}
+			if _, exists := Exists(kv, vq, uuid); exists != tt.exists {
+				t.Fatalf("got %v, want %v", exists, tt.exists)
+			}
+			vec, got, err := GetObject(kv, vq, uuid, func(uint32) ([]float32, error) {
+				return indexedVector, nil
+			})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if !slices.Equal(vec, indexedVector) {
+				t.Fatalf("got %v, want %v", vec, indexedVector)
+			}
+			if got != kts {
+				t.Fatalf("got %v, want %v", got, kts)
+			}
+		})
+	}
+}
+
+func TestUpdateTimestampSameTimestampQueue(t *testing.T) {
+	const (
+		uuid       = "same-timestamp-update"
+		kts  int64 = 200
+		ts   int64 = 300
+		oid        = uint32(1)
+	)
+	indexedVector := []float32{1, 2, 3}
+	queuedVector := []float32{4, 5, 6}
+
+	kv := kvs.New()
+	vq, err := vqueue.New()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	kv.Set(uuid, oid, kts)
+	if err = vq.PushDelete(uuid, kts); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err = vq.PushInsert(uuid, queuedVector, kts); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err = UpdateTimestamp(kv, vq, uuid, ts, false); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	vec, got, err := GetObject(kv, vq, uuid, func(uint32) ([]float32, error) {
+		return indexedVector, nil
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !slices.Equal(vec, queuedVector) {
+		t.Fatalf("got %v, want %v", vec, queuedVector)
+	}
+	if got != ts {
+		t.Fatalf("got %v, want %v", got, ts)
 	}
 }
 
