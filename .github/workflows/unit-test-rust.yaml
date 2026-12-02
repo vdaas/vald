@@ -27,6 +27,7 @@ on:
     paths:
       - ".github/workflows/unit-test-rust.yaml"
       - "rust/**"
+permissions: {}
 defaults:
   run:
     shell: bash

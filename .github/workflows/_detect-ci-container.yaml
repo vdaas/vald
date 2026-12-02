@@ -20,6 +20,7 @@ on:
       TAG:
         description: "The docker image tag name"
         value: ${{ jobs.detect.outputs.TAG }}
+permissions: {}
 env:
   TARGET_IMAGE: vdaas/vald-dev-container
 defaults:

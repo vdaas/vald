@@ -18,18 +18,14 @@
 //! It is designed for high-concurrency environments, offloading blocking I/O operations
 //! to a dedicated thread pool managed by `tokio`.
 //!
-//! The implementation uses `sled` as its underlying persistent storage engine to leverage
-//! its robust transactional capabilities, ensuring data consistency.
+//! The implementation uses `redb` as its underlying persistent storage engine to leverage
+//! its ACID transactional capabilities, ensuring data consistency.
 use async_trait::async_trait;
-use sled::{
-    Tree,
-    transaction::{
-        ConflictableTransactionError, TransactionError, Transactional, UnabortableTransactionError,
-    },
-};
+use redb::{Database, ReadableTable, ReadableTableMetadata, TableDefinition};
 use std::{
     collections::HashMap,
     convert::TryInto,
+    path::{Path, PathBuf},
     pin::Pin,
     str,
     sync::{
@@ -42,15 +38,30 @@ use thiserror::Error;
 use tokio::sync::mpsc;
 use tokio_stream::{Stream, wrappers::ReceiverStream};
 
+const INSERT_QUEUE_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("insert_queue");
+const DELETE_QUEUE_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("delete_queue");
+const INSERT_INDEX_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("insert_index");
+const DELETE_INDEX_TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> =
+    TableDefinition::new("delete_index");
+
 /// Error type representing possible failures for queue operations.
 #[derive(Debug, Error)]
 pub enum QueueError {
     /// Error returned when the provided UUID is invalid or empty.
     #[error("The provided UUID is invalid or empty.")]
     InvalidUuid,
-    /// Error returned for `sled` database-related failures.
-    #[error("Sled database error")]
-    Sled(#[from] sled::Error),
+    /// Error returned for `redb` database-related failures.
+    #[error("redb database error: {source}")]
+    Storage {
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+    /// Error returned for I/O failures.
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
     /// Error returned for serialization failures.
     #[error("Codec encode error: {0}")]
     Encode(#[from] wincode::error::WriteError),
@@ -66,9 +77,46 @@ pub enum QueueError {
     /// Error returned for key parsing failures.
     #[error("Key parsing error: {0}")]
     KeyParse(String),
-    /// Error returned for `sled` unabortable transaction failures.
-    #[error("Sled unabortable transaction error")]
-    Unabortable(#[from] UnabortableTransactionError),
+}
+
+impl From<redb::DatabaseError> for QueueError {
+    fn from(err: redb::DatabaseError) -> Self {
+        Self::Storage {
+            source: Box::new(err),
+        }
+    }
+}
+
+impl From<redb::StorageError> for QueueError {
+    fn from(err: redb::StorageError) -> Self {
+        Self::Storage {
+            source: Box::new(err),
+        }
+    }
+}
+
+impl From<redb::TableError> for QueueError {
+    fn from(err: redb::TableError) -> Self {
+        Self::Storage {
+            source: Box::new(err),
+        }
+    }
+}
+
+impl From<redb::TransactionError> for QueueError {
+    fn from(err: redb::TransactionError) -> Self {
+        Self::Storage {
+            source: Box::new(err),
+        }
+    }
+}
+
+impl From<redb::CommitError> for QueueError {
+    fn from(err: redb::CommitError) -> Self {
+        Self::Storage {
+            source: Box::new(err),
+        }
+    }
 }
 
 /// Represents an item drained from the queue.
@@ -132,17 +180,11 @@ pub trait Queue: Send + Sync {
     fn dvq_len(&self) -> u64;
 }
 
-/// A persistent queue implementation using `sled`.
+/// A persistent queue implementation using `redb`.
 #[derive(Clone)]
 pub struct PersistentQueue {
-    /// The `sled` tree for the insert queue.
-    insert_queue: Tree,
-    /// The `sled` tree for the delete queue.
-    delete_queue: Tree,
-    /// The `sled` tree for the insert index.
-    insert_index: Tree,
-    /// The `sled` tree for the delete index.
-    delete_index: Tree,
+    /// The `redb` database instance.
+    db: Arc<Database>,
     /// The number of items in the insert queue.
     insert_count: Arc<AtomicU64>,
     /// The number of items in the delete queue.
@@ -151,10 +193,36 @@ pub struct PersistentQueue {
 
 /// A builder for creating a `PersistentQueue`.
 pub struct Builder {
-    /// The path to the `sled` database.
+    /// The path to the `redb` database.
     path: String,
-    /// The configuration for the `sled` database.
-    config: sled::Config,
+    /// Optional cache capacity in bytes.
+    cache_capacity: Option<usize>,
+}
+
+fn resolve_db_path(path: &str) -> std::io::Result<PathBuf> {
+    let p = Path::new(path);
+    if !p.is_dir() && !path.ends_with('/') && p.extension().and_then(|e| e.to_str()) == Some("redb")
+    {
+        if let Some(dir) = p.parent()
+            && !dir.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok(p.to_path_buf())
+    } else {
+        let db_file = p.join("vqueue.redb");
+        if !db_file.exists() && p.join("conf").exists() && p.join("db").exists() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "legacy sled database detected in '{}'; migrate or remove existing sled files before initializing redb storage",
+                    p.display()
+                ),
+            ));
+        }
+        std::fs::create_dir_all(p)?;
+        Ok(db_file)
+    }
 }
 
 impl Builder {
@@ -162,57 +230,59 @@ impl Builder {
     ///
     /// # Arguments
     ///
-    /// * `path` - The path to the `sled` database.
+    /// * `path` - The path to the database file or directory.
     pub fn new(path: impl AsRef<str>) -> Self {
         Self {
             path: path.as_ref().to_string(),
-            config: sled::Config::default(),
+            cache_capacity: None,
         }
     }
 
-    /// Sets the cache capacity for the `sled` database.
+    /// Sets the cache capacity for the `redb` database.
     ///
     /// # Arguments
     ///
     /// * `capacity` - The cache capacity in bytes.
     pub fn cache_capacity(mut self, capacity: u64) -> Self {
-        self.config = self.config.cache_capacity(capacity);
+        self.cache_capacity = Some(capacity as usize);
         self
     }
 
-    /// Enables or disables compression for the `sled` database.
-    ///
-    /// # Arguments
-    ///
-    /// * `use_compression` - Whether to use compression.
-    pub fn use_compression(mut self, use_compression: bool) -> Self {
-        self.config = self.config.use_compression(use_compression);
+    /// Retains builder API compatibility; `redb` does not toggle zstd page compression.
+    pub fn use_compression(self, _use_compression: bool) -> Self {
         self
     }
 
     /// Builds the `PersistentQueue`.
-    /// This method opens the `sled` database and its trees, and initializes the queue counts.
+    /// This method opens the `redb` database and its tables, and initializes the queue counts.
     pub async fn build(self) -> Result<PersistentQueue, QueueError> {
-        // Configure the database path.
-        let config = self.config.path(self.path);
-        // Open the database in a blocking task to avoid blocking the async runtime.
-        let db = tokio::task::spawn_blocking(move || config.open()).await??;
-        // Open the required trees for the queues and index.
-        let insert_queue = db.open_tree("insert_queue")?;
-        let delete_queue = db.open_tree("delete_queue")?;
-        let insert_index = db.open_tree("insert_index")?;
-        let delete_index = db.open_tree("delete_index")?;
-        // Initialize the atomic counters with the current number of items in the queues.
-        let insert_count = Arc::new(AtomicU64::new(insert_queue.len() as u64));
-        let delete_count = Arc::new(AtomicU64::new(delete_queue.len() as u64));
+        let path = self.path;
+        let cache_capacity = self.cache_capacity;
+        let (db, insert_len, delete_len) =
+            tokio::task::spawn_blocking(move || -> Result<(Database, u64, u64), QueueError> {
+                let db_path = resolve_db_path(&path)?;
+                let mut builder = redb::Database::builder();
+                if let Some(cap) = cache_capacity {
+                    builder.set_cache_size(cap);
+                }
+                let db = builder.create(db_path)?;
+                let write_txn = db.begin_write()?;
+                let (insert_len, delete_len) = {
+                    let iq = write_txn.open_table(INSERT_QUEUE_TABLE)?;
+                    let dq = write_txn.open_table(DELETE_QUEUE_TABLE)?;
+                    let _ = write_txn.open_table(INSERT_INDEX_TABLE)?;
+                    let _ = write_txn.open_table(DELETE_INDEX_TABLE)?;
+                    (iq.len()?, dq.len()?)
+                };
+                write_txn.commit()?;
+                Ok((db, insert_len, delete_len))
+            })
+            .await??;
 
         Ok(PersistentQueue {
-            insert_queue,
-            delete_queue,
-            insert_index,
-            delete_index,
-            insert_count,
-            delete_count,
+            db: Arc::new(db),
+            insert_count: Arc::new(AtomicU64::new(insert_len)),
+            delete_count: Arc::new(AtomicU64::new(delete_len)),
         })
     }
 }
@@ -226,7 +296,7 @@ impl PersistentQueue {
             .as_nanos() as i64
     }
 
-    /// Creates a key for the `sled` database from a timestamp and a UUID.
+    /// Creates a key for the `redb` database from a timestamp and a UUID.
     fn create_key(timestamp: i64, uuid: &str) -> Vec<u8> {
         let uuid_bytes = uuid.as_bytes();
         let mut buf = Vec::with_capacity(8 + uuid_bytes.len());
@@ -235,7 +305,7 @@ impl PersistentQueue {
         buf
     }
 
-    /// Parses a key from the `sled` database into a timestamp and a UUID.
+    /// Parses a key from the `redb` database into a timestamp and a UUID.
     ///
     /// # Arguments
     ///
@@ -256,77 +326,94 @@ impl PersistentQueue {
     /// This method resolves conflicts, removes processed items from storage,
     /// and returns them sorted by timestamp.
     async fn drain_batch(&self, now: i64, batch_size: usize) -> Result<Vec<DrainItem>, QueueError> {
-        // Clone Tree handles (cheap Arc clone) to move into the blocking task.
-        let iq = self.insert_queue.clone();
-        let dq = self.delete_queue.clone();
-        let ii = self.insert_index.clone();
-        let di = self.delete_index.clone();
+        let db = self.db.clone();
         let ic = self.insert_count.clone();
         let dc = self.delete_count.clone();
 
         tokio::task::spawn_blocking(move || {
             let end_key = (now + 1).to_be_bytes();
-            // Step 1: Collect all delete operations within the timestamp range.
-            let mut deletes: HashMap<String, (i64, Vec<u8>)> = HashMap::new();
-            for item in dq.range(..end_key.as_ref()).take(batch_size) {
-                let (key, _) = item?;
-                let (ts, uuid) = Self::parse_key(&key)?;
-                deletes.insert(uuid, (ts, key.to_vec()));
-            }
-            // Step 2: Collect insert operations and resolve conflicts against the collected deletes.
-            let mut final_items: Vec<(i64, DrainItem)> = Vec::new();
-            let mut inserts_to_remove: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-            let mut deletes_to_remove_db: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+            let write_txn = db.begin_write()?;
+            let (final_items, removed_inserts, removed_deletes) = {
+                let mut iq = write_txn.open_table(INSERT_QUEUE_TABLE)?;
+                let mut dq = write_txn.open_table(DELETE_QUEUE_TABLE)?;
+                let mut ii = write_txn.open_table(INSERT_INDEX_TABLE)?;
+                let mut di = write_txn.open_table(DELETE_INDEX_TABLE)?;
 
-            for item in iq.range(..end_key.as_ref()).take(batch_size) {
-                let (key, val) = item?;
-                let (its, uuid) = Self::parse_key(&key)?;
-                inserts_to_remove.push((key.to_vec(), uuid.as_bytes().to_vec()));
-
-                if let Some((dts, delete_key)) = deletes.get(&uuid) {
-                    if *dts >= its {
-                        continue;
-                    } else {
-                        deletes_to_remove_db.push((delete_key.clone(), uuid.as_bytes().to_vec()));
-                        deletes.remove(&uuid);
+                // Step 1: Collect all delete operations within the timestamp range.
+                let mut deletes: HashMap<String, (i64, Vec<u8>)> = HashMap::new();
+                {
+                    let iter = dq.range(..end_key.as_slice())?;
+                    for item in iter.take(batch_size) {
+                        let (key_guard, _) = item?;
+                        let key = key_guard.value();
+                        let (ts, uuid) = Self::parse_key(key)?;
+                        deletes.insert(uuid, (ts, key.to_vec()));
                     }
                 }
-                let vec = wincode::deserialize(&val)?;
-                final_items.push((its, DrainItem::Insert(uuid, vec)));
-            }
-            // Step 3: Collect the remaining valid deletes.
-            deletes_to_remove_db.extend(
-                deletes
-                    .into_iter()
-                    .map(|(uuid, (ts, key))| {
-                        final_items.push((ts, DrainItem::Delete(uuid.clone())));
-                        (key, uuid.into_bytes())
-                    })
-                    .collect::<Vec<(Vec<u8>, Vec<u8>)>>(),
-            );
-            // Step 4: Atomically apply all removals in a single database transaction.
-            if !inserts_to_remove.is_empty() || !deletes_to_remove_db.is_empty() {
-                (&iq, &dq, &ii, &di)
-                    .transaction(|(iq_tx, dq_tx, ii_tx, di_tx)| {
-                        for (key, uuid_bytes) in &inserts_to_remove {
-                            iq_tx.remove(key.as_slice())?;
-                            ii_tx.remove(uuid_bytes.as_slice())?;
+
+                // Step 2: Collect insert operations and resolve conflicts against the collected deletes.
+                let mut final_items: Vec<(i64, DrainItem)> = Vec::new();
+                let mut inserts_to_remove: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+                let mut deletes_to_remove_db: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+                {
+                    let iter = iq.range(..end_key.as_slice())?;
+                    for item in iter.take(batch_size) {
+                        let (key_guard, val_guard) = item?;
+                        let key = key_guard.value();
+                        let (its, uuid) = Self::parse_key(key)?;
+                        inserts_to_remove.push((key.to_vec(), uuid.as_bytes().to_vec()));
+
+                        if let Some((dts, _)) = deletes.get(&uuid)
+                            && *dts >= its
+                        {
+                            continue;
+                        } else if let Some((_, delete_key)) = deletes.remove(&uuid) {
+                            deletes_to_remove_db.push((delete_key, uuid.as_bytes().to_vec()));
                         }
-                        for (key, uuid_bytes) in &deletes_to_remove_db {
-                            dq_tx.remove(key.as_slice())?;
-                            di_tx.remove(uuid_bytes.as_slice())?;
-                        }
-                        Ok(())
-                    })
-                    .map_err(|e| match e {
-                        TransactionError::Abort(e) => QueueError::Sled(e),
-                        TransactionError::Storage(e) => QueueError::Sled(e),
-                    })?;
+                        let vec = wincode::deserialize(val_guard.value())?;
+                        final_items.push((its, DrainItem::Insert(uuid, vec)));
+                    }
+                }
+
+                // Step 3: Collect the remaining valid deletes.
+                deletes_to_remove_db.extend(
+                    deletes
+                        .into_iter()
+                        .map(|(uuid, (ts, key))| {
+                            final_items.push((ts, DrainItem::Delete(uuid.clone())));
+                            (key, uuid.into_bytes())
+                        })
+                        .collect::<Vec<(Vec<u8>, Vec<u8>)>>(),
+                );
+
+                // Step 4: Apply all removals inside the same write transaction.
+                for (key, uuid_bytes) in &inserts_to_remove {
+                    let _ = iq.remove(key.as_slice())?;
+                    let _ = ii.remove(uuid_bytes.as_slice())?;
+                }
+                for (key, uuid_bytes) in &deletes_to_remove_db {
+                    let _ = dq.remove(key.as_slice())?;
+                    let _ = di.remove(uuid_bytes.as_slice())?;
+                }
+
+                (
+                    final_items,
+                    inserts_to_remove.len() as u64,
+                    deletes_to_remove_db.len() as u64,
+                )
+            };
+            if removed_inserts > 0 || removed_deletes > 0 {
+                write_txn.commit()?;
+            } else {
+                write_txn.abort()?;
             }
-            // Step 5: Update the in-memory queue counts.
-            ic.fetch_sub(inserts_to_remove.len() as u64, Ordering::Relaxed);
-            dc.fetch_sub(deletes_to_remove_db.len() as u64, Ordering::Relaxed);
-            // Step 6: Combine and sort the final list of operations by timestamp.
+
+            // Step 5: Update the in-memory queue counts after durable commit.
+            ic.fetch_sub(removed_inserts, Ordering::Relaxed);
+            dc.fetch_sub(removed_deletes, Ordering::Relaxed);
+
+            // Step 6: Sort the final list of operations by timestamp.
+            let mut final_items = final_items;
             final_items.sort_by_key(|item| item.0);
             Ok(final_items.into_iter().map(|item| item.1).collect())
         })
@@ -338,8 +425,8 @@ impl PersistentQueue {
         &self,
         uuid: &str,
         timestamp: Option<i64>,
-        queue: &Tree,
-        index: &Tree,
+        queue_table: TableDefinition<'static, &'static [u8], &'static [u8]>,
+        index_table: TableDefinition<'static, &'static [u8], &'static [u8]>,
         counter: &Arc<AtomicU64>,
         value: Vec<u8>,
     ) -> Result<(), QueueError> {
@@ -350,40 +437,38 @@ impl PersistentQueue {
         let key = Self::create_key(ts, uuid);
         let uuid_bytes = uuid.as_bytes().to_vec();
 
-        let q = queue.clone();
-        let i = index.clone();
+        let db = self.db.clone();
         let c = counter.clone();
 
-        tokio::task::spawn_blocking(move || {
-            (&q, &i)
-                .transaction(|(q_tx, i_tx)| {
-                    let to_abortable = |e| ConflictableTransactionError::Abort(e);
-                    if let Some(old_ts_bytes) =
-                        i_tx.insert(uuid_bytes.as_slice(), &ts.to_be_bytes())?
-                    {
-                        let old_ts_bytes_arr: [u8; 8] = old_ts_bytes
-                            .as_ref()
-                            .try_into()
-                            .map_err(|_| {
-                                QueueError::KeyParse("Invalid timestamp in index".to_string())
-                            })
-                            .map_err(to_abortable)?;
-                        let old_ts = i64::from_be_bytes(old_ts_bytes_arr);
-                        let uuid_str = str::from_utf8(&uuid_bytes)
-                            .map_err(QueueError::from)
-                            .map_err(to_abortable)?;
-                        let old_key = Self::create_key(old_ts, uuid_str);
-                        q_tx.remove(old_key.as_slice())?;
-                    } else {
-                        c.fetch_add(1, Ordering::Relaxed);
-                    }
-                    q_tx.insert(key.as_slice(), value.as_slice())?;
-                    Ok(())
-                })
-                .map_err(|e| match e {
-                    TransactionError::Abort(qe) => qe,
-                    TransactionError::Storage(sled_err) => QueueError::Sled(sled_err),
-                })
+        tokio::task::spawn_blocking(move || -> Result<(), QueueError> {
+            let write_txn = db.begin_write()?;
+            let inserted_new = {
+                let mut q_tx = write_txn.open_table(queue_table)?;
+                let mut i_tx = write_txn.open_table(index_table)?;
+                let old_ts = if let Some(old_ts_guard) =
+                    i_tx.insert(uuid_bytes.as_slice(), ts.to_be_bytes().as_slice())?
+                {
+                    let old_ts_bytes_arr: [u8; 8] =
+                        old_ts_guard.value().try_into().map_err(|_| {
+                            QueueError::KeyParse("Invalid timestamp in index".to_string())
+                        })?;
+                    Some(i64::from_be_bytes(old_ts_bytes_arr))
+                } else {
+                    None
+                };
+                if let Some(old_ts) = old_ts {
+                    let uuid_str = str::from_utf8(&uuid_bytes)?;
+                    let old_key = Self::create_key(old_ts, uuid_str);
+                    let _ = q_tx.remove(old_key.as_slice())?;
+                }
+                q_tx.insert(key.as_slice(), value.as_slice())?;
+                old_ts.is_none()
+            };
+            write_txn.commit()?;
+            if inserted_new {
+                c.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(())
         })
         .await?
     }
@@ -402,8 +487,8 @@ impl Queue for PersistentQueue {
         self.push_internal(
             uuid.as_ref(),
             timestamp,
-            &self.insert_queue,
-            &self.insert_index,
+            INSERT_QUEUE_TABLE,
+            INSERT_INDEX_TABLE,
             &self.insert_count,
             value,
         )
@@ -419,8 +504,8 @@ impl Queue for PersistentQueue {
         self.push_internal(
             uuid.as_ref(),
             timestamp,
-            &self.delete_queue,
-            &self.delete_index,
+            DELETE_QUEUE_TABLE,
+            DELETE_INDEX_TABLE,
             &self.delete_count,
             Vec::new(),
         )
@@ -624,9 +709,15 @@ mod tests {
     #[tokio::test]
     async fn test_decode_error_on_corrupt_data() {
         let (q, _guard) = setup("corrupt_data").await;
-        // Directly insert a bad bincode payload
+        // Directly insert a corrupt payload into redb.
         let key = PersistentQueue::create_key(100, "key_corrupt");
-        let _ = q.insert_queue.insert(&key, &[0xff, 0xff, 0xff]); // invalid payload
+        let write_txn = q.db.begin_write().unwrap();
+        {
+            let mut iq = write_txn.open_table(INSERT_QUEUE_TABLE).unwrap();
+            iq.insert(key.as_slice(), [0xff_u8, 0xff, 0xff].as_slice())
+                .unwrap();
+        }
+        write_txn.commit().unwrap();
         let mut stream = q.drain_queues(200, 10);
         // The decode error should surface
         let err = stream.next().await.unwrap().unwrap_err();

@@ -13,15 +13,15 @@
 // limitations under the License.
 
 use futures::{Stream, StreamExt};
+use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use serde::{Serialize, de::DeserializeOwned};
-use sled::{Db, Tree, transaction::TransactionError};
 use std::borrow::Borrow;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 use tracing::instrument;
-use wincode::{SchemaRead, SchemaWrite};
+use wincode::{SchemaRead, SchemaWrite, config::DefaultConfig};
 
 use crate::map::{
     codec::Codec,
@@ -30,11 +30,6 @@ use crate::map::{
 };
 
 /// A trait that defines the core functionality of a key-value map.
-///
-/// This trait provides an abstraction over different map implementations,
-/// such as unidirectional and bidirectional maps. It defines the essential
-/// operations required for a key-value store, including getting, setting,
-/// and deleting key-value pairs, as well as iterating over the map's contents.
 pub trait MapBase: Sized + Sync + Send + 'static {
     /// The key type for the map.
     type K: KeyType;
@@ -44,19 +39,13 @@ pub trait MapBase: Sized + Sync + Send + 'static {
     type C: Codec;
 
     /// Creates a new map instance.
-    ///
-    /// # Arguments
-    ///
-    /// * `db` - The Sled database instance.
-    /// * `scan_on_startup` - A boolean indicating whether to scan the database on startup.
-    /// * `codec` - The codec to use for serialization and deserialization.
-    fn new(db: Db, scan_on_startup: bool, codec: Self::C) -> Result<Self, Error>;
+    fn new(db: Database, scan_on_startup: bool, codec: Self::C) -> Result<Self, Error>;
 
-    /// Returns a reference to the underlying Sled database instance.
-    fn _db(&self) -> &Arc<Db>;
+    /// Returns a reference to the underlying `redb` database instance.
+    fn _db(&self) -> &Arc<Database>;
 
-    /// Returns a reference to the underlying Sled tree.
-    fn _tree(&self) -> &sled::Tree;
+    /// Returns the primary `redb` table definition for iteration and reads.
+    fn _table(&self) -> TableDefinition<'static, &'static [u8], &'static [u8]>;
 
     /// Returns a reference to the atomic counter for the map's length.
     fn _len(&self) -> &AtomicUsize;
@@ -65,22 +54,12 @@ pub trait MapBase: Sized + Sync + Send + 'static {
     fn _codec(&self) -> &Arc<Self::C>;
 
     /// Retrieves the value and timestamp associated with a given key.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - The key to retrieve the value for.
     fn get<Q>(&self, key: &Q) -> impl Future<Output = Result<(Self::V, u128), Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync;
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync;
 
     /// Inserts or updates a key-value pair with a specified timestamp.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - The key to insert or update.
-    /// * `value` - The value to associate with the key.
-    /// * `timestamp` - The timestamp for the key-value pair.
     fn set(
         &self,
         key: Self::K,
@@ -89,23 +68,12 @@ pub trait MapBase: Sized + Sync + Send + 'static {
     ) -> impl Future<Output = Result<(), Error>> + Send;
 
     /// Deletes a pair by its key and returns the associated value.
-    ///
-    /// # Arguments
-    ///
-    /// * `key` - The key of the pair to delete.
     fn delete<Q>(&self, key: &Q) -> impl Future<Output = Result<Self::V, Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync;
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync;
 
     /// Iterates over all key-value pairs using a callback function.
-    ///
-    /// The callback function `f` receives the key, value, and timestamp for each pair.
-    /// If the callback returns `Ok(false)`, the iteration stops.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - The callback function to apply to each key-value pair.
     #[instrument(skip(self, f))]
     fn range<F>(&self, mut f: F) -> impl Future<Output = Result<(), Error>> + Send
     where
@@ -127,18 +95,40 @@ pub trait MapBase: Sized + Sync + Send + 'static {
     #[instrument(skip(self))]
     fn range_stream(&self) -> impl Stream<Item = Result<(Self::K, Self::V, u128), Error>> + Send {
         let codec = self._codec().clone();
-        let tree = self._tree().clone();
+        let db = self._db().clone();
+        let table_def = self._table();
         let (tx, rx) = mpsc::channel(128);
 
         tokio::task::spawn_blocking(move || {
-            for item in tree.iter() {
+            let read_txn = match db.begin_read() {
+                Ok(txn) => txn,
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(Error::from(e)));
+                    return;
+                }
+            };
+            let table = match read_txn.open_table(table_def) {
+                Ok(t) => t,
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(Error::from(e)));
+                    return;
+                }
+            };
+            let iter = match table.iter() {
+                Ok(it) => it,
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(Error::from(e)));
+                    return;
+                }
+            };
+            for item in iter {
                 let result = (|| {
-                    let (k_ivec, payload_ivec) = item?;
-                    let (v_b, ts): (Vec<u8>, u128) =
-                        wincode::deserialize(&payload_ivec).map_err(|e| Error::Codec {
+                    let (k_guard, payload_guard) = item?;
+                    let (v_b, ts): (Vec<u8>, u128) = wincode::deserialize(payload_guard.value())
+                        .map_err(|e| Error::Codec {
                             source: Box::new(e),
                         })?;
-                    let k: Self::K = codec.decode(&k_ivec)?;
+                    let k: Self::K = codec.decode(k_guard.value())?;
                     let v: Self::V = codec.decode(&v_b)?;
                     Ok((k, v, ts))
                 })();
@@ -158,13 +148,22 @@ pub trait MapBase: Sized + Sync + Send + 'static {
         self._len().load(Ordering::Relaxed)
     }
 
-    /// Flushes all pending writes to the disk, ensuring durability.
+    /// Returns true if the map contains no elements.
+    #[instrument(skip(self))]
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Ensures pending committed state is visible on disk (commits in `redb` are already durable).
     #[instrument(skip(self))]
     fn flush(&self) -> impl Future<Output = Result<(), Error>> + Send {
         let db = self._db().clone();
         async {
-            tokio::task::spawn_blocking(move || db.flush()).await??;
-            Ok(())
+            tokio::task::spawn_blocking(move || -> Result<(), Error> {
+                let _ = db.begin_read()?;
+                Ok(())
+            })
+            .await?
         }
     }
 
@@ -174,22 +173,29 @@ pub trait MapBase: Sized + Sync + Send + 'static {
     fn perform_get<Input, Output>(
         &self,
         key: &Input,
-        tree: &Tree,
+        table_def: TableDefinition<'static, &'static [u8], &'static [u8]>,
     ) -> impl Future<Output = Result<(Output, u128), Error>> + Send
     where
-        Input: Serialize + SchemaWrite<Src = Input> + ?Sized + Sync,
-        Output: DeserializeOwned + for<'de> SchemaRead<'de, Dst = Output> + Send + 'static,
+        Input: Serialize + SchemaWrite<DefaultConfig, Src = Input> + ?Sized + Sync,
+        Output: DeserializeOwned
+            + for<'de> SchemaRead<'de, DefaultConfig, Dst = Output>
+            + Send
+            + 'static,
     {
-        let tree = tree.clone();
+        let db = self._db().clone();
         let codec = self._codec().clone();
 
         async move {
             let encoded_input = codec.encode(key)?;
             tokio::task::spawn_blocking(move || -> Result<(Output, u128), Error> {
-                let payload_ivec = tree.get(encoded_input)?.ok_or(Error::NotFound)?;
+                let read_txn = db.begin_read()?;
+                let table = read_txn.open_table(table_def)?;
+                let payload_guard = table
+                    .get(encoded_input.as_slice())?
+                    .ok_or(Error::NotFound)?;
 
-                let (output_bytes, ts): (Vec<u8>, u128) = wincode::deserialize(&payload_ivec)
-                    .map_err(|e| Error::Codec {
+                let (output_bytes, ts): (Vec<u8>, u128) =
+                    wincode::deserialize(payload_guard.value()).map_err(|e| Error::Codec {
                         source: Box::new(e),
                     })?;
                 let output = codec.decode(&output_bytes)?;
@@ -208,19 +214,16 @@ pub trait MapBase: Sized + Sync + Send + 'static {
         f: F,
     ) -> impl Future<Output = Result<(), Error>> + Send
     where
-        F: FnOnce(Vec<u8>, Vec<u8>, u128) -> Result<bool, TransactionError<Error>> + Send + 'static,
+        F: FnOnce(Arc<Database>, Vec<u8>, Vec<u8>, u128) -> Result<bool, Error> + Send + 'static,
     {
+        let db = self._db().clone();
         let codec = self._codec().clone();
 
         async move {
             let key_bytes = codec.encode(&key)?;
             let val_bytes = codec.encode(&value)?;
             let was_inserted = tokio::task::spawn_blocking(move || -> Result<bool, Error> {
-                let transaction_result = f(key_bytes, val_bytes, timestamp);
-
-                transaction_result.map_err(|e: TransactionError<Error>| Error::SledTransaction {
-                    source: Box::new(e),
-                })
+                f(db, key_bytes, val_bytes, timestamp)
             })
             .await??;
 
@@ -232,28 +235,26 @@ pub trait MapBase: Sized + Sync + Send + 'static {
         }
     }
 
-    /// Internal helper to delete an entry from db
+    /// Internal helper to delete an entry from db.
     fn perform_delete<Input, Output, F>(
         &self,
         key: &Input,
         f: F,
     ) -> impl Future<Output = Result<Output, Error>> + Send
     where
-        Input: Serialize + SchemaWrite<Src = Input> + ?Sized + Sync,
-        Output: DeserializeOwned + for<'de> SchemaRead<'de, Dst = Output> + Send + 'static,
-        F: FnOnce(Vec<u8>) -> Result<Option<Vec<u8>>, TransactionError<Error>> + Send + 'static,
+        Input: Serialize + SchemaWrite<DefaultConfig, Src = Input> + ?Sized + Sync,
+        Output: DeserializeOwned
+            + for<'de> SchemaRead<'de, DefaultConfig, Dst = Output>
+            + Send
+            + 'static,
+        F: FnOnce(Arc<Database>, Vec<u8>) -> Result<Option<Vec<u8>>, Error> + Send + 'static,
     {
+        let db = self._db().clone();
         let codec = self._codec().clone();
 
         async move {
             let encoded_input = codec.encode(key)?;
-            let deleted_bytes = tokio::task::spawn_blocking(move || {
-                let transaction_result = f(encoded_input);
-                transaction_result.map_err(|e: TransactionError<Error>| Error::SledTransaction {
-                    source: Box::new(e),
-                })
-            })
-            .await??;
+            let deleted_bytes = tokio::task::spawn_blocking(move || f(db, encoded_input)).await??;
 
             if let Some(bytes_to_decode) = deleted_bytes {
                 self._len().fetch_sub(1, Ordering::SeqCst);

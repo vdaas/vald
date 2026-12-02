@@ -29,6 +29,20 @@ import (
 // permissions and secrets blocks as intended.
 func TestWorkflowPermissionsAndSecretsGenerated(t *testing.T) {
 	td := t.TempDir()
+	verDir := filepath.Join(td, "versions")
+	if err := os.MkdirAll(verDir, 0o755); err != nil {
+		t.Fatalf("failed to create versions dir: %v", err)
+	}
+	for name, val := range map[string]string{
+		"BUILDKIT_VERSION":              "0.35.1\n",
+		"BUILDKIT_SYFT_SCANNER_VERSION": "1.13.0\n",
+		"UBUNTU_VERSION":                "24.04\n",
+		"OPERATOR_SDK_VERSION":          "v1.42\n",
+	} {
+		if err := os.WriteFile(filepath.Join(verDir, name), []byte(val), 0o600); err != nil {
+			t.Fatalf("failed to write %s: %v", name, err)
+		}
+	}
 
 	oldArgs := os.Args
 	os.Args = []string{"gen", td}
@@ -36,7 +50,7 @@ func TestWorkflowPermissionsAndSecretsGenerated(t *testing.T) {
 
 	main()
 
-	wfPath := filepath.Join(td, ".github", "workflows", "dockers-ci-container-image.yaml")
+	wfPath := filepath.Join(td, ".github", "workflows", "dockers-dev-container-image.yaml")
 	b, err := os.ReadFile(wfPath)
 	if err != nil {
 		t.Fatalf("failed to read generated workflow %s: %v", wfPath, err)
@@ -45,6 +59,9 @@ func TestWorkflowPermissionsAndSecretsGenerated(t *testing.T) {
 	var wf Workflow
 	if err := yaml.Unmarshal(b, &wf); err != nil {
 		t.Fatalf("failed to unmarshal workflow yaml: %v", err)
+	}
+	if len(wf.Permissions) != 0 {
+		t.Errorf("top-level permissions = %v, want empty map {}", wf.Permissions)
 	}
 
 	// Validate secrets
@@ -270,5 +287,52 @@ func TestPackageNodeToSliceVisitsSharedNodesOnce(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"a", "b", "c"}; !slices.Equal(got, want) {
 		t.Fatalf("ToSlice() = %v, want %v", got, want)
+	}
+}
+
+func TestPinImageRef(t *testing.T) {
+	t.Parallel()
+	if got := pinImageRef("gcr.io/distroless/static:nonroot"); got == "gcr.io/distroless/static:nonroot" {
+		t.Errorf("pinImageRef did not pin external distroless image: %s", got)
+	}
+	if got := pinImageRef("ghcr.io/vdaas/vald/vald-buildbase:nightly"); got != "ghcr.io/vdaas/vald/vald-buildbase:nightly" {
+		t.Errorf("pinImageRef unexpectedly modified internal image: %s", got)
+	}
+	gotExtra := pinExtraImageRef("quay.io/operator-framework/helm-operator:${OPERATOR_SDK_VERSION} AS operator")
+	if gotExtra == "quay.io/operator-framework/helm-operator:${OPERATOR_SDK_VERSION} AS operator" {
+		t.Errorf("pinExtraImageRef did not pin helm-operator image: %s", gotExtra)
+	}
+	root := t.TempDir()
+	if err := generateWorkflow(context.Background(), root, "vald-dev-container", "vald team", 2026, Data{ContainerType: Other}); err != nil {
+		t.Fatalf("generateWorkflow() error = %v", err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "dockers-dev-container-image.yaml"))
+	if err != nil {
+		t.Fatalf("ReadFile() error = %v", err)
+	}
+	var wf Workflow
+	if err := yaml.Unmarshal(b, &wf); err != nil {
+		t.Fatalf("yaml.Unmarshal() error = %v", err)
+	}
+	if wf.Permissions == nil || len(wf.Permissions) != 0 {
+		t.Errorf("top-level permissions = %#v, want empty non-nil map", wf.Permissions)
+	}
+	for _, perm := range []string{"contents", "security-events"} {
+		if _, ok := wf.Jobs.Build.Permissions[perm]; !ok {
+			t.Errorf("Jobs.Build.Permissions missing %q", perm)
+		}
+	}
+	for _, forbidden := range []string{"id-token", "attestations", "packages"} {
+		if _, ok := wf.Jobs.Build.Permissions[forbidden]; ok {
+			t.Errorf("Jobs.Build.Permissions must not include %q on PR-triggered job", forbidden)
+		}
+	}
+	if wf.Jobs.Attest == nil {
+		t.Fatal("Jobs.Attest must be generated for tag-gated container signing and provenance")
+	}
+	for _, perm := range []string{"contents", "id-token", "attestations", "packages"} {
+		if _, ok := wf.Jobs.Attest.Permissions[perm]; !ok {
+			t.Errorf("Jobs.Attest.Permissions missing %q", perm)
+		}
 	}
 }

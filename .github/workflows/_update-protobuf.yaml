@@ -26,6 +26,7 @@ on:
         required: true
       DISPATCH_TOKEN:
         required: true
+permissions: {}
 defaults:
   run:
     shell: bash
