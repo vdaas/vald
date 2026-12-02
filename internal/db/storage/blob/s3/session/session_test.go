@@ -15,55 +15,27 @@
 package session
 
 import (
+	"context"
 	"net/http"
 	"reflect"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/credentials"
-	"github.com/aws/aws-sdk-go/aws/endpoints"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/aws/session"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/errors"
 	"github.com/vdaas/vald/internal/log"
 	"github.com/vdaas/vald/internal/log/logger"
 	"github.com/vdaas/vald/internal/os"
-	"github.com/vdaas/vald/internal/test/comparator"
 	"github.com/vdaas/vald/internal/test/goleak"
 )
 
-var (
-	atop = func(s string) *string {
-		return &s
-	}
-	btop = func(b bool) *bool {
-		return &b
-	}
-	itop = func(i int) *int {
-		return &i
-	}
-
-	handlerListComparator = func(x, y request.HandlerList) bool {
-		return reflect.DeepEqual(x, y)
-	}
-	stringPointerComparator = func(x, y *string) bool {
-		return reflect.DeepEqual(x, y)
-	}
-
-	sessionComparatorOpts = []comparator.Option{
-		comparator.IgnoreUnexported(session.Session{}),
-		comparator.Comparer(handlerListComparator),
-		comparator.Comparer(stringPointerComparator),
-
-		comparator.IgnoreFields(aws.Config{}, "EndpointResolver", "Credentials", "Logger"),
-		comparator.IgnoreTypes(request.Handlers{}),
-	}
-
-	// Goroutine leak is detected by `fastime`, but it should be ignored in the test because it is an external package.
-	goleakIgnoreOptions = []goleak.Option{
-		goleak.IgnoreTopFunction("github.com/kpango/fastime.(*fastime).StartTimerD.func1"),
-	}
-)
+// Goroutine leak is detected by `fastime`, but it should be ignored in the test because it is an external package.
+//
+//nolint:gochecknoglobals // shared goleak ignore list for fastime background timer
+var goleakIgnoreOptions = []goleak.Option{
+	goleak.IgnoreTopFunction("github.com/kpango/fastime.(*fastime).StartTimerD.func1"),
+}
 
 func TestMain(m *testing.M) {
 	log.Init(log.WithLoggerType(logger.NOP.String()))
@@ -207,55 +179,124 @@ func Test_sess_Session(t *testing.T) {
 		forcePathStyle             bool
 	}
 	type want struct {
-		want *session.Session
-		err  error
+		checkOpts func(*testing.T, awss3.Options)
+		err       error
 	}
 	type test struct {
 		want       want
-		checkFunc  func(want, *session.Session, error) error
+		checkFunc  func(*testing.T, want, *s3sdk.S3, error) error
 		beforeFunc func()
 		afterFunc  func()
 		name       string
 		fields     fields
 	}
-	defaultCheckFunc := func(w want, got *session.Session, err error) error {
+	defaultCheckFunc := func(t *testing.T, w want, got *s3sdk.S3, err error) error {
+		t.Helper()
 		if !errors.Is(err, w.err) {
 			return errors.Errorf("got_error: \"%#v\",\n\t\t\t\twant: \"%#v\"", err, w.err)
 		}
-
-		if diff := comparator.Diff(w.want, got, sessionComparatorOpts...); diff != "" {
-			return errors.New(diff)
+		if w.err == nil {
+			if got == nil {
+				return errors.New("got *s3sdk.S3 is nil")
+			}
+			if w.checkOpts != nil {
+				w.checkOpts(t, got.Options())
+			}
 		}
 		return nil
 	}
+	const (
+		testRegion        = "us-east-1"
+		testHTTPSEndpoint = "https://s3.example.com"
+	)
 	tests := []test{
 		{
-			name: "set endpoint success",
+			name: "set endpoint and region success with http",
 			fields: fields{
-				endpoint: "127.0.0.1",
-				region:   "jp",
+				endpoint:  "127.0.0.1",
+				region:    "jp",
+				enableSSL: false,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Endpoint:                      atop("127.0.0.1"),
-						Region:                        atop("jp"),
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.BaseEndpoint == nil || *opts.BaseEndpoint != "http://127.0.0.1" {
+						t.Errorf("BaseEndpoint = %v, want http://127.0.0.1", opts.BaseEndpoint)
+					}
+					if opts.Region != "jp" {
+						t.Errorf("Region = %q, want jp", opts.Region)
+					}
+					if !opts.EndpointOptions.DisableHTTPS {
+						t.Error("DisableHTTPS = false, want true")
+					}
+				},
+			},
+		},
+		{
+			name: "set endpoint success with https when enableSSL is true",
+			fields: fields{
+				endpoint:  "s3.example.com",
+				region:    testRegion,
+				enableSSL: true,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.BaseEndpoint == nil || *opts.BaseEndpoint != testHTTPSEndpoint {
+						t.Errorf("BaseEndpoint = %v, want %s", opts.BaseEndpoint, testHTTPSEndpoint)
+					}
+					if opts.EndpointOptions.DisableHTTPS {
+						t.Error("DisableHTTPS = true, want false")
+					}
+				},
+			},
+		},
+		{
+			name: "disable HTTPS when enableSSL is false with empty endpoint",
+			fields: fields{
+				region:    testRegion,
+				enableSSL: false,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if !opts.EndpointOptions.DisableHTTPS {
+						t.Error("DisableHTTPS = false, want true")
+					}
+				},
+			},
+		},
+		{
+			name: "disable HTTPS when enableSSL is false with explicit https endpoint",
+			fields: fields{
+				endpoint:  testHTTPSEndpoint,
+				region:    testRegion,
+				enableSSL: false,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.BaseEndpoint == nil || *opts.BaseEndpoint != testHTTPSEndpoint {
+						t.Errorf("BaseEndpoint = %v, want %s", opts.BaseEndpoint, testHTTPSEndpoint)
+					}
+					if !opts.EndpointOptions.DisableHTTPS {
+						t.Error("DisableHTTPS = false, want true")
+					}
+				},
+			},
+		},
+		{
+			name: "enable HTTPS when enableSSL is true with empty endpoint",
+			fields: fields{
+				region:    testRegion,
+				enableSSL: true,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.EndpointOptions.DisableHTTPS {
+						t.Error("DisableHTTPS = true, want false")
+					}
 				},
 			},
 		},
@@ -264,36 +305,21 @@ func Test_sess_Session(t *testing.T) {
 			fields: fields{
 				accessKey:       "abc",
 				secretAccessKey: "def",
+				token:           "tok",
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region: atop(""),
-						Credentials: func() *credentials.Credentials {
-							creds := credentials.NewStaticCredentials(
-								"abc",
-								"def",
-								"",
-							)
-							_, _ = creds.Get()
-							return creds
-						}(),
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.Credentials == nil {
+						t.Fatal("Credentials provider is nil")
+					}
+					creds, err := opts.Credentials.Retrieve(context.Background())
+					if err != nil {
+						t.Fatalf("Credentials.Retrieve error = %v", err)
+					}
+					if creds.AccessKeyID != "abc" || creds.SecretAccessKey != "def" || creds.SessionToken != "tok" {
+						t.Errorf("got creds = %+v", creds)
+					}
 				},
 			},
 		},
@@ -303,26 +329,42 @@ func Test_sess_Session(t *testing.T) {
 				maxRetries: 999,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(999),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.RetryMaxAttempts != 1000 {
+						t.Errorf("RetryMaxAttempts = %d, want 1000 (999 retries + 1 initial attempt)", opts.RetryMaxAttempts)
+					}
+				},
+			},
+		},
+		{
+			name: "set maxRetries zero configures 1 attempt (0 retries)",
+			fields: fields{
+				maxRetries: 0,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.RetryMaxAttempts != 1 {
+						t.Errorf("RetryMaxAttempts = %d, want 1", opts.RetryMaxAttempts)
+					}
+				},
+			},
+		},
+		{
+			name: "set maxRetries -1 uses SDK default max attempts",
+			fields: fields{
+				maxRetries: -1,
+			},
+			want: want{
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.RetryMaxAttempts != 0 {
+						t.Errorf("RetryMaxAttempts = %d, want 0 (unset, delegating to SDK default retryer)", opts.RetryMaxAttempts)
+					}
+					if opts.Retryer == nil {
+						t.Error("Retryer is nil, want SDK default retryer")
+					}
 				},
 			},
 		},
@@ -332,26 +374,11 @@ func Test_sess_Session(t *testing.T) {
 				forcePathStyle: true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(true),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if !opts.UsePathStyle {
+						t.Error("UsePathStyle = false, want true")
+					}
 				},
 			},
 		},
@@ -361,26 +388,11 @@ func Test_sess_Session(t *testing.T) {
 				useAccelerate: true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(true),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if !opts.UseAccelerate {
+						t.Error("UseAccelerate = false, want true")
+					}
 				},
 			},
 		},
@@ -390,26 +402,11 @@ func Test_sess_Session(t *testing.T) {
 				useARNRegion: true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(true),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if !opts.UseARNRegion {
+						t.Error("UseARNRegion = false, want true")
+					}
 				},
 			},
 		},
@@ -419,200 +416,79 @@ func Test_sess_Session(t *testing.T) {
 				useDualStack: true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(true),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.EndpointOptions.UseDualStackEndpoint != aws.DualStackEndpointStateEnabled {
+						t.Errorf("UseDualStackEndpoint = %v, want Enabled", opts.EndpointOptions.UseDualStackEndpoint)
+					}
 				},
 			},
 		},
 		{
-			name: "set enableEndpointDiscovery success",
+			name: "disable 100-continue when enable100Continue is false",
 			fields: fields{
-				enableEndpointDiscovery: true,
+				enable100Continue: false,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(true),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.ContinueHeaderThresholdBytes != -1 {
+						t.Errorf("ContinueHeaderThresholdBytes = %d, want -1", opts.ContinueHeaderThresholdBytes)
+					}
 				},
 			},
 		},
 		{
-			name: "set enableSSL success",
+			name: "disable request and response checksums when enableContentMD5Validation is false",
 			fields: fields{
-				enableSSL: true,
+				enableContentMD5Validation: false,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:      atop(""),
-						Credentials: nil,
-						// DisableSSL:                    btop(false),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						DisableParamValidation:        btop(true),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.RequestChecksumCalculation != aws.RequestChecksumCalculationWhenRequired {
+						t.Errorf("RequestChecksumCalculation = %v, want WhenRequired", opts.RequestChecksumCalculation)
+					}
+					if opts.ResponseChecksumValidation != aws.ResponseChecksumValidationWhenRequired {
+						t.Errorf("ResponseChecksumValidation = %v, want WhenRequired", opts.ResponseChecksumValidation)
+					}
 				},
 			},
 		},
 		{
-			name: "set EnableParamValidation success",
+			name: "custom endpoint defaults request and response checksums to WhenRequired even when enableContentMD5Validation is true",
 			fields: fields{
-				enableParamValidation: true,
-			},
-			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-						// DisableParamValidation:        btop(true),
-					},
-				},
-			},
-		},
-		{
-			name: "set Enable100Continue success",
-			fields: fields{
-				enable100Continue: true,
-			},
-			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:           atop(""),
-						Credentials:      nil,
-						DisableSSL:       btop(true),
-						HTTPClient:       &http.Client{},
-						LogLevel:         aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:       itop(0),
-						S3ForcePathStyle: btop(false),
-						// S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-						DisableParamValidation:        btop(true),
-					},
-				},
-			},
-		},
-		{
-			name: "set ContentMD5Validation success",
-			fields: fields{
+				endpoint:                   "http://minio:9000",
 				enableContentMD5Validation: true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:               atop(""),
-						Credentials:          nil,
-						DisableSSL:           btop(true),
-						HTTPClient:           &http.Client{},
-						LogLevel:             aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:           itop(0),
-						S3ForcePathStyle:     btop(false),
-						S3Disable100Continue: btop(true),
-						S3UseAccelerate:      btop(false),
-						// S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:            btop(false),
-						UseDualStack:              btop(false),
-						EnableEndpointDiscovery:   btop(false),
-						DisableEndpointHostPrefix: btop(true),
-						STSRegionalEndpoint:       endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint: endpoints.LegacyS3UsEast1Endpoint,
-						DisableParamValidation:    btop(true),
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.RequestChecksumCalculation != aws.RequestChecksumCalculationWhenRequired {
+						t.Errorf("RequestChecksumCalculation = %v, want WhenRequired", opts.RequestChecksumCalculation)
+					}
+					if opts.ResponseChecksumValidation != aws.ResponseChecksumValidationWhenRequired {
+						t.Errorf("ResponseChecksumValidation = %v, want WhenRequired", opts.ResponseChecksumValidation)
+					}
 				},
 			},
 		},
 		{
-			name: "set endpointHostPrefix success",
+			name: "custom endpoint disables accelerate and dualstack to satisfy SDK v2 endpoint resolver",
 			fields: fields{
-				enableEndpointHostPrefix: true,
+				endpoint:      "http://minio:9000",
+				useAccelerate: true,
+				useDualStack:  true,
 			},
 			want: want{
-				want: &session.Session{
-					Config: &aws.Config{
-						Region:                        atop(""),
-						Credentials:                   nil,
-						DisableSSL:                    btop(true),
-						HTTPClient:                    &http.Client{},
-						LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-						MaxRetries:                    itop(0),
-						S3ForcePathStyle:              btop(false),
-						S3Disable100Continue:          btop(true),
-						S3UseAccelerate:               btop(false),
-						S3DisableContentMD5Validation: btop(true),
-						S3UseARNRegion:                btop(false),
-						UseDualStack:                  btop(false),
-						EnableEndpointDiscovery:       btop(false),
-						// DisableEndpointHostPrefix:     btop(true),
-						STSRegionalEndpoint:       endpoints.LegacySTSEndpoint,
-						S3UsEast1RegionalEndpoint: endpoints.LegacyS3UsEast1Endpoint,
-						DisableParamValidation:    btop(true),
-					},
+				checkOpts: func(t *testing.T, opts awss3.Options) {
+					t.Helper()
+					if opts.UseAccelerate {
+						t.Error("UseAccelerate = true, want false with custom endpoint")
+					}
+					if opts.EndpointOptions.UseDualStackEndpoint != aws.DualStackEndpointStateDisabled {
+						t.Errorf("UseDualStackEndpoint = %v, want Disabled with custom endpoint", opts.EndpointOptions.UseDualStackEndpoint)
+					}
 				},
 			},
 		},
@@ -624,26 +500,11 @@ func Test_sess_Session(t *testing.T) {
 					client: c,
 				},
 				want: want{
-					want: &session.Session{
-						Config: &aws.Config{
-							Region:                        atop(""),
-							Credentials:                   nil,
-							DisableSSL:                    btop(true),
-							HTTPClient:                    c,
-							LogLevel:                      aws.LogLevel(aws.LogLevelType(uint(0))),
-							MaxRetries:                    itop(0),
-							S3ForcePathStyle:              btop(false),
-							S3Disable100Continue:          btop(true),
-							S3UseAccelerate:               btop(false),
-							S3DisableContentMD5Validation: btop(true),
-							S3UseARNRegion:                btop(false),
-							UseDualStack:                  btop(false),
-							EnableEndpointDiscovery:       btop(false),
-							DisableEndpointHostPrefix:     btop(true),
-							STSRegionalEndpoint:           endpoints.LegacySTSEndpoint,
-							S3UsEast1RegionalEndpoint:     endpoints.LegacyS3UsEast1Endpoint,
-							DisableParamValidation:        btop(true),
-						},
+					checkOpts: func(t *testing.T, opts awss3.Options) {
+						t.Helper()
+						if opts.HTTPClient != c {
+							t.Errorf("HTTPClient = %p, want %p", opts.HTTPClient, c)
+						}
 					},
 				},
 			}
@@ -685,8 +546,8 @@ func Test_sess_Session(t *testing.T) {
 			}
 
 			got, err := s.Session()
-			if err := checkFunc(test.want, got, err); err != nil {
-				tt.Errorf("error = %v", err)
+			if e := checkFunc(tt, test.want, got, err); e != nil {
+				tt.Errorf("error = %v", e)
 			}
 		})
 	}

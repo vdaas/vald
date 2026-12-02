@@ -19,7 +19,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/aws/aws-sdk-go/aws/awserr"
+	"github.com/aws/smithy-go"
 	"github.com/vdaas/vald/internal/backoff"
 	ctxio "github.com/vdaas/vald/internal/db/storage/blob/s3/reader/io"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
@@ -188,7 +188,7 @@ func (r *reader) getObject(
 ) (io.Reader, error) {
 	rng := new("bytes=" + strconv.FormatInt(offset, 10) + "-" + strconv.FormatInt(offset+length-1, 10))
 	log.Debugf("reading %s", *rng)
-	resp, err := r.service.GetObjectWithContext(
+	resp, err := r.service.GetObject(
 		ctx,
 		&s3.GetObjectInput{
 			Bucket: new(r.bucket),
@@ -197,9 +197,18 @@ func (r *reader) getObject(
 		},
 	)
 	if err != nil {
-		var aerr awserr.Error
-		if errors.As(err, &aerr) {
-			switch aerr.Code() {
+		var (
+			noSuchBucket *s3.NoSuchBucketError
+			noSuchKey    *s3.NoSuchKeyError
+			apiErr       smithy.APIError
+		)
+		switch {
+		case errors.As(err, &noSuchBucket):
+			return nil, errors.NewErrBlobNoSuchBucket(err, r.bucket)
+		case errors.As(err, &noSuchKey):
+			return nil, errors.NewErrBlobNoSuchKey(err, key)
+		case errors.As(err, &apiErr):
+			switch apiErr.ErrorCode() {
 			case s3.ErrCodeNoSuchBucket:
 				return nil, errors.NewErrBlobNoSuchBucket(err, r.bucket)
 			case s3.ErrCodeNoSuchKey:

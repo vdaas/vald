@@ -235,6 +235,13 @@ test/rust/agent: \
 	$(CC_ENV_VARS) \
 	cargo test --manifest-path rust/Cargo.toml --package agent -- handler::common::tests --show-output
 
+.PHONY: test/rust/core
+## run unit tests for pure-rust workspace crates
+test/rust/core: \
+	rust/toolchain/sync
+	$(CC_ENV_VARS) \
+	cargo test --manifest-path rust/Cargo.toml -p observability -p kvs -p vqueue -p meta
+
 .PHONY: test/hack
 ## run tests for hack
 test/hack: \
@@ -358,3 +365,25 @@ test/e2e/metrics/gotestfmt: \
 test/e2e/crud: \
 	hdf5/install
 	$(call go-base,test,CGO_LDFLAGS="$(TEST_LDFLAGS)",,$(GO_TEST_LDFLAGS),e2e,,$(ROOTDIR)/tests/v2/e2e/crud)
+
+FUZZ_TIME ?= 10s
+
+.PHONY: test/fuzz
+## run Go native fuzz tests across the repository
+test/fuzz:
+	$(SHELL_STRICT); \
+	{ git -C "$(ROOTDIR)" grep -l '^func Fuzz' -- '*_test.go' || true; } | while IFS= read -r file; do \
+		dir="$$(dirname "$$file")"; \
+		skip=0; \
+		check="$$dir"; \
+		while [ "$$check" != "." ] && [ "$$check" != "/" ]; do \
+			if [ -f "$(ROOTDIR)/$$check/go.mod" ]; then skip=1; break; fi; \
+				check="$$(dirname "$$check")"; \
+			done; \
+		if [ "$$skip" -eq 1 ]; then continue; fi; \
+			pkg="./$$dir"; \
+			for fn in $$(grep -oE '^func Fuzz[A-Za-z0-9_]+' "$(ROOTDIR)/$$file" | sed 's/^func //'); do \
+				echo "Fuzzing $$pkg $$fn for $(FUZZ_TIME)..."; \
+				GOPRIVATE=$(GOPRIVATE) CGO_LDFLAGS="" go test -mod=readonly -fuzz="^$${fn}$$" -fuzztime="$(FUZZ_TIME)" -run="^$$" "$(ROOTDIR)/$$pkg"; \
+			done; \
+	done

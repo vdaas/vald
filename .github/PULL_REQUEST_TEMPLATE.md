@@ -22,7 +22,7 @@
 - Docker Version: v29.10.1
 - Kubernetes Version: v1.37.3
 - Helm Version: v4.3.2
-- NGT Version: v2.8.3
+- NGT Version: v2.9.1
 - Faiss Version: v1.16.0
 
 ### Checklist

@@ -1,0 +1,162 @@
+#
+# Copyright (C) 2019-2026 vdaas.org vald team <vald@vdaas.org>
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# You may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+name: "Sign and attest docker image"
+
+on:
+  workflow_call:
+    inputs:
+      alter_image_name:
+        type: string
+        description: "Primary GHCR image repository without tag"
+        required: true
+      image_name:
+        type: string
+        description: "Docker Hub image repository without tag"
+        required: true
+      primary_tag:
+        type: string
+        description: "Release tag to sign and attest"
+        required: true
+    secrets:
+      DOCKERHUB_USER:
+        required: false
+      DOCKERHUB_PASS:
+        required: false
+      PACKAGE_USER:
+        required: true
+      PACKAGE_TOKEN:
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  sign:
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to DockerHub
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_PASS }}
+        run: |
+          if [ -z "${DOCKERHUB_USER}" ] || [ -z "${DOCKERHUB_PASS}" ]; then
+            echo "::warning::DockerHub credentials not set; skipping DockerHub login"
+            exit 0
+          fi
+          n=1
+          max=15
+          until printf '%s' "${DOCKERHUB_PASS}" | docker login -u "${DOCKERHUB_USER}" --password-stdin; do
+            if [ "${n}" -ge "${max}" ]; then
+              echo "::error::docker login (DockerHub) failed after ${max} attempts"
+              exit 1
+            fi
+            echo "::warning::docker login (DockerHub) attempt ${n} failed; retrying in 20s"
+            n=$((n + 1))
+            sleep 20
+          done
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ secrets.PACKAGE_USER }}
+          password: ${{ secrets.PACKAGE_TOKEN }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Resolve digest and sign GHCR image
+        id: sign_ghcr
+        env:
+          ALTER_IMAGE_NAME: ${{ inputs.alter_image_name }}
+          PRIMARY_TAG: ${{ inputs.primary_tag }}
+        run: |
+          ghcr_digest=""
+          n=1
+          max=5
+          until ghcr_digest="$(docker buildx imagetools inspect "${ALTER_IMAGE_NAME}:${PRIMARY_TAG}" --format '{{.Manifest.Digest}}')" && [[ "${ghcr_digest}" == sha256:* ]]; do
+            if [ "${n}" -ge "${max}" ]; then
+              echo "::error::Failed to resolve GHCR manifest digest for ${ALTER_IMAGE_NAME}:${PRIMARY_TAG} after ${max} attempts"
+              exit 1
+            fi
+            echo "::warning::imagetools inspect (GHCR) attempt ${n} failed; retrying in 10s"
+            n=$((n + 1))
+            sleep 10
+          done
+          echo "ghcr_digest=${ghcr_digest}" >> "${GITHUB_OUTPUT}"
+          n=1
+          until cosign sign --yes "${ALTER_IMAGE_NAME}@${ghcr_digest}"; do
+            if [ "${n}" -ge "${max}" ]; then
+              echo "::error::cosign sign failed for ${ALTER_IMAGE_NAME}@${ghcr_digest} after ${max} attempts"
+              exit 1
+            fi
+            echo "::warning::cosign sign (GHCR) attempt ${n} failed; retrying in 10s"
+            n=$((n + 1))
+            sleep 10
+          done
+
+      - name: Attest container image provenance
+        if: steps.sign_ghcr.outputs.ghcr_digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ inputs.alter_image_name }}
+          subject-digest: ${{ steps.sign_ghcr.outputs.ghcr_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Resolve digest and sign DockerHub image
+        env:
+          IMAGE_NAME: ${{ inputs.image_name }}
+          PRIMARY_TAG: ${{ inputs.primary_tag }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_PASS }}
+        run: |
+          if [ -z "${DOCKERHUB_USER}" ] || [ -z "${DOCKERHUB_PASS}" ]; then
+            echo "::warning::DockerHub credentials not set; skipping DockerHub image signing"
+            exit 0
+          fi
+          dh_digest=""
+          n=1
+          max=5
+          until dh_digest="$(docker buildx imagetools inspect "${IMAGE_NAME}:${PRIMARY_TAG}" --format '{{.Manifest.Digest}}')" && [[ "${dh_digest}" == sha256:* ]]; do
+            if [ "${n}" -ge "${max}" ]; then
+              echo "::error::Failed to resolve DockerHub manifest digest for ${IMAGE_NAME}:${PRIMARY_TAG} after ${max} attempts"
+              exit 1
+            fi
+            echo "::warning::imagetools inspect (DockerHub) attempt ${n} failed; retrying in 15s"
+            n=$((n + 1))
+            sleep 15
+          done
+          n=1
+          until cosign sign --yes "${IMAGE_NAME}@${dh_digest}"; do
+            if [ "${n}" -ge "${max}" ]; then
+              echo "::error::cosign sign failed for ${IMAGE_NAME}@${dh_digest} after ${max} attempts"
+              exit 1
+            fi
+            echo "::warning::cosign sign (DockerHub) attempt ${n} failed; retrying in 15s"
+            n=$((n + 1))
+            sleep 15
+          done

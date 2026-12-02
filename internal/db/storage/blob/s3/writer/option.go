@@ -15,8 +15,8 @@
 package writer
 
 import (
-	"github.com/aws/aws-sdk-go/service/s3"
-	"github.com/aws/aws-sdk-go/service/s3/s3manager"
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
+	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 	"github.com/vdaas/vald/internal/errors"
 	"github.com/vdaas/vald/internal/sync/errgroup"
 )
@@ -42,7 +42,7 @@ func WithErrGroup(eg errgroup.Group) Option {
 }
 
 // WithService returns the option to set s for writer.
-func WithService(s *s3.S3) Option {
+func WithService(s *s3sdk.S3) Option {
 	return func(w *writer) error {
 		if s == nil {
 			return errors.NewErrInvalidOption("service", s)

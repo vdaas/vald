@@ -131,7 +131,6 @@ endef
 
 define update-template
 	sed -i -e "s/^- $1 Version:.*$$/- $1 Version: $2/" $(ROOTDIR)/.github/ISSUE_TEMPLATE/bug_report.md
-	sed -i -e "s/^- $1 Version:.*$$/- $1 Version: $2/" $(ROOTDIR)/.github/ISSUE_TEMPLATE/security_issue_report.md
 	sed -i -e "s/^- $1 Version:.*$$/- $1 Version: $2/" $(ROOTDIR)/.github/PULL_REQUEST_TEMPLATE.md
 endef
 

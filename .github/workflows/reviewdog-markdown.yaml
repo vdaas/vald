@@ -19,6 +19,7 @@ on:
     paths-ignore:
       - "apis/docs/v1/docs.md"
       - "CHANGELOG.md"
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -61,6 +62,8 @@ jobs:
           disabled_categories: "TYPOS,TYPOGRAPHY,STYLE,CASING"
   languagetool-docs:
     timeout-minutes: 30
+    needs: [languagetool-apis-charts]
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       pull-requests: write
@@ -82,7 +85,7 @@ jobs:
           patterns: "**/*.md **/*.md.gotmpl !**/CHANGELOG.md !apis/** !charts/**"
           level: warning
           language: en-US
-          disabled_rules: "DOUBLE_PUNCTUATION,WORD_CONTAINS_UNDERSCORE,ARROWS,CURRENCY,DASH_RULE,EN_QUOTES,UPPERCASE_SENTENCE_START,LC_AFTER_PERIOD"
+          disabled_rules: "DOUBLE_PUNCTUATION,WORD_CONTAINS_UNDERSCORE,ARROWS,CURRENCY,DASH_RULE,EN_QUOTES,UPPERCASE_SENTENCE_START,LC_AFTER_PERIOD,GITHUB,EN_UNPAIRED_QUOTES"
           disabled_categories: "TYPOS,TYPOGRAPHY,STYLE"
   detect-ci-container:
     permissions:
@@ -115,6 +118,7 @@ jobs:
           make textlint/ci/install
       - name: Run lint for files && Report to GitHub
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           REVIEWDOG_GITHUB_API_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
           # cspell and textlint exit non-zero on a finding anywhere in the repository; reviewdog
@@ -123,31 +127,32 @@ jobs:
           reviewdog \
             -efm='%f:%l:%c - %m' \
             -name="file name cspell" \
-            -diff="git diff ${{ github.event.pull_request.base.ref }}" \
+            -diff="git diff ${BASE_REF}" \
             -reporter=github-pr-review \
             -level=error
           { make TEXTLINT_EXTRA_OPTIONS="-f checkstyle" files/textlint || true; } | \
           reviewdog \
             -f=checkstyle \
             -name="file name textlint" \
-            -diff="git diff ${{ github.event.pull_request.base.ref }}" \
+            -diff="git diff ${BASE_REF}" \
             -reporter=github-pr-review \
             -level=error
       - name: Run lint for documents && Report to GitHub
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           REVIEWDOG_GITHUB_API_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
           { make CSPELL_EXTRA_OPTIONS="--no-summary --no-progress" docs/cspell || true; } | \
           reviewdog \
             -efm='%f:%l:%c - %m' \
             -name="documents cspell" \
-            -diff="git diff ${{ github.event.pull_request.base.ref }}" \
+            -diff="git diff ${BASE_REF}" \
             -reporter=github-pr-review \
             -level=error
           { make TEXTLINT_EXTRA_OPTIONS="-f checkstyle" docs/textlint || true; } | \
           reviewdog \
             -f=checkstyle \
             -name="documents testlint" \
-            -diff="git diff ${{ github.event.pull_request.base.ref }}" \
+            -diff="git diff ${BASE_REF}" \
             -reporter=github-pr-review \
             -level=error

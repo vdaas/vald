@@ -14,14 +14,21 @@
 
 use algorithm::{Error, MultiError};
 use anyhow::Result;
-use chrono::{Local, Timelike};
 use config::Config;
 use proto::payload::v1::object::Distance;
 use proto::payload::v1::search;
 use qbg::index::Index;
 use qbg::property::Property;
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+fn now_nanos() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(i64::MAX as u128) as i64
+}
 
 mod handler;
 mod middleware;
@@ -223,7 +230,7 @@ impl algorithm::ANN for QBGService {
     fn insert_multiple(&mut self, vectors: HashMap<String, Vec<f32>>) -> Result<(), Error> {
         let mut uuids: Vec<String> = vec![];
         for (uuid, vec) in vectors {
-            let result = self.insert(uuid, vec, Local::now().nanosecond().into());
+            let result = self.insert(uuid, vec, now_nanos());
             match result {
                 Ok(()) => continue,
                 Err(err) => match err {
@@ -247,7 +254,7 @@ impl algorithm::ANN for QBGService {
     fn update_multiple(&mut self, mut vectors: HashMap<String, Vec<f32>>) -> Result<(), Error> {
         let mut uuids: Vec<String> = vec![];
         for (uuid, vec) in vectors.clone() {
-            let result = self.ready_for_update(uuid.clone(), vec, Local::now().nanosecond().into());
+            let result = self.ready_for_update(uuid.clone(), vec, now_nanos());
             match result {
                 Ok(()) => uuids.push(uuid),
                 Err(_err) => {
@@ -293,7 +300,7 @@ impl algorithm::ANN for QBGService {
     fn remove_multiple(&mut self, uuids: Vec<String>) -> Result<(), Error> {
         let mut ids: Vec<String> = vec![];
         for uuid in uuids {
-            let result = self.remove(uuid, Local::now().nanosecond().into());
+            let result = self.remove(uuid, now_nanos());
             match result {
                 Ok(()) => continue,
                 Err(err) => match err {

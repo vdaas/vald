@@ -363,7 +363,6 @@ docker/name/operator/helm docker/name/helm-operator:
 docker/build/operator/helm docker/build/helm-operator:
 	@$(MAKE) DOCKERFILE="$(ROOTDIR)/dockers/operator/helm/Dockerfile" \
 	IMAGE=$(HELM_OPERATOR_IMAGE) \
-	EXTRA_ARGS="--build-arg OPERATOR_SDK_VERSION=$(OPERATOR_SDK_VERSION) $(EXTRA_ARGS)" \
 	docker/build/image
 
 .PHONY: docker/build/operator

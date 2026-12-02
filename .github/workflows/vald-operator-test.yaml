@@ -24,6 +24,7 @@ on:
       - "Makefile"
       - "Makefile.d/**"
       - ".github/workflows/vald-operator-test.yaml"
+permissions: {}
 defaults:
   run:
     shell: bash

@@ -18,6 +18,7 @@ on:
   push:
     branches:
       - "main"
+permissions: {}
 env:
   BACKPORT_LABEL_PREFIX: "actions/backport/"
 defaults:

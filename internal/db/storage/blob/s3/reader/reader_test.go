@@ -22,9 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/awserr"
-	"github.com/aws/aws-sdk-go/aws/request"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/smithy-go"
 	"github.com/vdaas/vald/internal/backoff"
 	ctxio "github.com/vdaas/vald/internal/db/storage/blob/s3/reader/io"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
@@ -206,7 +205,7 @@ func Test_reader_Open(t *testing.T) {
 				fields: fields{
 					eg: eg,
 					service: &MockS3API{
-						GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+						GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 							return nil, wantErr
 						},
 					},
@@ -252,7 +251,7 @@ func Test_reader_Open(t *testing.T) {
 				fields: fields{
 					eg: eg,
 					service: &MockS3API{
-						GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+						GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 							return nil, wantErr
 						},
 					},
@@ -294,7 +293,7 @@ func Test_reader_Open(t *testing.T) {
 				fields: fields{
 					eg: eg,
 					service: &MockS3API{
-						GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+						GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 							return new(s3.GetObjectOutput), nil
 						},
 					},
@@ -351,7 +350,7 @@ func Test_reader_Open(t *testing.T) {
 				fields: fields{
 					eg: eg,
 					service: &MockS3API{
-						GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+						GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 							return new(s3.GetObjectOutput), nil
 						},
 					},
@@ -412,7 +411,7 @@ func Test_reader_Open(t *testing.T) {
 					eg:           eg,
 					maxChunkSize: 10,
 					service: &MockS3API{
-						GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+						GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 							return new(s3.GetObjectOutput), nil
 						},
 					},
@@ -760,7 +759,7 @@ func Test_reader_getObjectWithBackoff(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return new(s3.GetObjectOutput), nil
 					},
 				},
@@ -798,7 +797,7 @@ func Test_reader_getObjectWithBackoff(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return nil, errors.New("err")
 					},
 				},
@@ -883,6 +882,10 @@ func Test_reader_getObject(t *testing.T) {
 		}
 		return nil
 	}
+	const (
+		errCodeInvalidRange = "InvalidRange"
+		errCodeInvalid      = "Invalid"
+	)
 	tests := []test{
 		{
 			name: "returns (Reader, nil) when no error occurs",
@@ -894,7 +897,7 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return new(s3.GetObjectOutput), nil
 					},
 				},
@@ -932,7 +935,7 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return new(s3.GetObjectOutput), nil
 					},
 				},
@@ -970,15 +973,15 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
-						return nil, awserr.New(s3.ErrCodeNoSuchBucket, "", nil)
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+						return nil, &smithy.GenericAPIError{Code: s3.ErrCodeNoSuchBucket}
 					},
 				},
 				bucket: "vald",
 			},
 			want: want{
 				want: nil,
-				err:  errors.NewErrBlobNoSuchBucket(awserr.New(s3.ErrCodeNoSuchBucket, "", nil), "vald"),
+				err:  errors.NewErrBlobNoSuchBucket(&smithy.GenericAPIError{Code: s3.ErrCodeNoSuchBucket}, "vald"),
 			},
 		},
 
@@ -992,14 +995,14 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
-						return nil, awserr.New(s3.ErrCodeNoSuchKey, "", nil)
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+						return nil, &smithy.GenericAPIError{Code: s3.ErrCodeNoSuchKey}
 					},
 				},
 			},
 			want: want{
 				want: nil,
-				err:  errors.NewErrBlobNoSuchKey(awserr.New(s3.ErrCodeNoSuchKey, "", nil), "vald"),
+				err:  errors.NewErrBlobNoSuchKey(&smithy.GenericAPIError{Code: s3.ErrCodeNoSuchKey}, "vald"),
 			},
 		},
 
@@ -1013,14 +1016,14 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
-						return nil, awserr.New("InvalidRange", "", nil)
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+						return nil, &smithy.GenericAPIError{Code: errCodeInvalidRange}
 					},
 				},
 			},
 			want: want{
 				want: nil,
-				err:  errors.NewErrBlobInvalidChunkRange(awserr.New("InvalidRange", "", nil), "bytes=2-11"),
+				err:  errors.NewErrBlobInvalidChunkRange(&smithy.GenericAPIError{Code: errCodeInvalidRange}, "bytes=2-11"),
 			},
 		},
 
@@ -1034,14 +1037,14 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
-						return nil, awserr.New("Invalid", "", nil)
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
+						return nil, &smithy.GenericAPIError{Code: errCodeInvalid}
 					},
 				},
 			},
 			want: want{
 				want: nil,
-				err:  awserr.New("Invalid", "", nil),
+				err:  &smithy.GenericAPIError{Code: errCodeInvalid},
 			},
 		},
 
@@ -1055,7 +1058,7 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return new(s3.GetObjectOutput), nil
 					},
 				},
@@ -1081,7 +1084,7 @@ func Test_reader_getObject(t *testing.T) {
 			},
 			fields: fields{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return new(s3.GetObjectOutput), nil
 					},
 				},
@@ -1176,9 +1179,9 @@ func Test_reader_getObjectWithBackoff_concurrentNonRetryableErrors(t *testing.T)
 			var calls atomic.Int64
 			r := &reader{
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						calls.Add(1)
-						return nil, awserr.New(test.code, "err", nil)
+						return nil, &smithy.GenericAPIError{Code: test.code, Message: "err"}
 					},
 				},
 				backoffEnabled: true,
@@ -1278,7 +1281,7 @@ func Test_reader_Read_returnsGoroutineError(t *testing.T) {
 			r := &reader{
 				eg: errgroup.Get(),
 				service: &MockS3API{
-					GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+					GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 						return tc.get(calls.Add(1))
 					},
 				},
@@ -1318,7 +1321,7 @@ func Test_reader_Close_waitsForGoroutine(t *testing.T) {
 			// Close cancels the stream's context, so a call that honoured it would return at once.
 			// Model a goroutine that is still busy with a call that ignores the cancellation until
 			// released (the deferred releaseGet ends it): Close must wait for it all the same.
-			GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				startOnce.Do(func() { close(started) })
 				<-release
 				return newBody("abcd"), nil
@@ -1365,7 +1368,7 @@ func Test_reader_getObject_closesBodyOnWrapError(t *testing.T) {
 	errWrap := errors.New("wrap failed")
 	r := &reader{
 		service: &MockS3API{
-			GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				return &s3.GetObjectOutput{Body: &MockReadCloser{
 					CloseFunc: func() error {
 						closed.Store(true)
@@ -1407,7 +1410,7 @@ func Test_reader_Open_streamsAreIndependent(t *testing.T) {
 	r := &reader{
 		eg: errgroup.Get(),
 		service: &MockS3API{
-			GetObjectWithContextFunc: func(ctx aws.Context, in *s3.GetObjectInput, _ ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(ctx context.Context, in *s3.GetObjectInput, _ ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				if *in.Key == "old" {
 					close(oldInGet)
 					select {
@@ -1420,7 +1423,7 @@ func Test_reader_Open_streamsAreIndependent(t *testing.T) {
 				// the first call fails with a retryable error, so the second one runs inside bo.Do
 				switch newCalls.Add(1) {
 				case 1:
-					return nil, awserr.New("Invalid", "", nil)
+					return nil, &smithy.GenericAPIError{Code: "Invalid"}
 				case 2:
 				default:
 					// the next chunk request after the full chunk: empty, which ends the stream
@@ -1528,7 +1531,7 @@ func Test_reader_Close_beforeEOFIsNotGroupError(t *testing.T) {
 	r := &reader{
 		eg: eg,
 		service: &MockS3API{
-			GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				// Nothing reads the stream, so the copy into the pipe blocks on
 				// this body until Close closes the reading end.
 				return newBody(string(make([]byte, 64<<10))), nil
@@ -1573,7 +1576,7 @@ func Test_stream_Close_doesNotWaitForBackoff(t *testing.T) {
 	r := &reader{
 		eg: eg,
 		service: &MockS3API{
-			GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				calls.Add(1)
 				return nil, errors.New("temporary failure")
 			},
@@ -1628,7 +1631,7 @@ func Test_reader_getObject_capsPresizeAtRequestedLength(t *testing.T) {
 	defer goleak.VerifyNone(t, goleakIgnoreOptions...)
 	r := &reader{
 		service: &MockS3API{
-			GetObjectWithContextFunc: func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error) {
+			GetObjectFunc: func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 				return &s3.GetObjectOutput{ContentLength: aws.Int64(1 << 62)}, nil
 			},
 		},

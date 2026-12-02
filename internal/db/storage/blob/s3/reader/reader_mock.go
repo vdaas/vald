@@ -17,8 +17,6 @@ package reader
 import (
 	"context"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/request"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3iface"
 	"github.com/vdaas/vald/internal/io"
@@ -27,14 +25,14 @@ import (
 // MockS3API represents mock for s3iface.MMockS3API.
 type MockS3API struct {
 	s3iface.S3API
-	GetObjectWithContextFunc func(aws.Context, *s3.GetObjectInput, ...request.Option) (*s3.GetObjectOutput, error)
+	GetObjectFunc func(context.Context, *s3.GetObjectInput, ...func(*s3.Options)) (*s3.GetObjectOutput, error)
 }
 
-// GetObjectWithContext calls GetObjectWithContextFunc.
-func (m *MockS3API) GetObjectWithContext(
-	ctx aws.Context, in *s3.GetObjectInput, opts ...request.Option,
+// GetObject calls GetObjectFunc.
+func (m *MockS3API) GetObject(
+	ctx context.Context, in *s3.GetObjectInput, opts ...func(*s3.Options),
 ) (*s3.GetObjectOutput, error) {
-	return m.GetObjectWithContextFunc(ctx, in, opts...)
+	return m.GetObjectFunc(ctx, in, opts...)
 }
 
 // MockIO represents mock for io.IO.

@@ -24,6 +24,7 @@ concurrency:
         format('e2e-v2-pr-benchmark-{0}', github.event.pull_request.number) ||
         format('e2e-v2-pr-benchmark-skip-{0}-{1}', github.event.pull_request.number, github.run_id) }}
   cancel-in-progress: true
+permissions: {}
 defaults:
   run:
     shell: bash
