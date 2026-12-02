@@ -25,6 +25,7 @@ on:
     types:
       - "labeled"
   workflow_dispatch:
+permissions: {}
 defaults:
   run:
     shell: bash

@@ -2,7 +2,7 @@
 
 This file lists the maintainers of the Vald project and their responsibilities.
 
-Roles and permissions follow [CONTRIBUTING](https://github.com/vdaas/vald/blob/main/CONTRIBUTING.md) and [CODE_OF_CONDUCT](https://github.com/vdaas/vald/blob/main/CODE_OF_CONDUCT.md).
+Roles and permissions follow [GOVERNANCE.md](https://github.com/vdaas/vald/blob/main/GOVERNANCE.md), [CONTRIBUTING](https://github.com/vdaas/vald/blob/main/CONTRIBUTING.md), and [CODE_OF_CONDUCT](https://github.com/vdaas/vald/blob/main/CODE_OF_CONDUCT.md).
 
 ## Owner / Lead Maintainer
 
@@ -60,4 +60,4 @@ A maintainer who can no longer fulfill the responsibilities moves to Emeritus Ma
 ## Contact
 
 - Vald Slack: [vald-community](https://join.slack.com/t/vald-community/shared_invite/zt-db2ky9o4-R_9p2sVp8xRwztVa8gfnPA)
-- Security repotrs: [SECURITY.md](https://github.com/vdaas/vald/blob/main/SECURITY.md)
+- Security reports: [SECURITY.md](https://github.com/vdaas/vald/blob/main/SECURITY.md)

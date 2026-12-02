@@ -19,13 +19,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/aws/aws-sdk-go/aws"
-	"github.com/aws/aws-sdk-go/aws/request"
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/vdaas/vald/internal/backoff"
 	"github.com/vdaas/vald/internal/db/storage/blob"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/reader"
+	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/writer"
 	"github.com/vdaas/vald/internal/errors"
@@ -62,15 +59,11 @@ func TestNew(t *testing.T) {
 		}
 
 		opts := []comparator.Option{
-			comparator.AllowUnexported(client{}, aws.Config{}),
-			comparator.IgnoreTypes(request.Handlers{}),
+			comparator.AllowUnexported(client{}),
 			comparator.Comparer(func(want, got errgroup.Group) bool {
 				return reflect.DeepEqual(want, got)
 			}),
-			comparator.Comparer(func(want, got aws.Config) bool {
-				return reflect.DeepEqual(want, got)
-			}),
-			comparator.Comparer(func(want, got *session.Session) bool {
+			comparator.Comparer(func(want, got *s3.S3) bool {
 				return reflect.DeepEqual(want, got)
 			}),
 			comparator.Comparer(func(want, got reader.Reader) bool {
@@ -120,7 +113,7 @@ func TestNew(t *testing.T) {
 			}
 		}(),
 		func() test {
-			sess, _ := session.NewSession()
+			sess := new(s3.S3)
 			r := new(reader.MockReader)
 			w := new(writer.MockWriter)
 			return test{
@@ -136,7 +129,7 @@ func TestNew(t *testing.T) {
 					want: &client{
 						eg:      errgroup.Get(),
 						session: sess,
-						service: s3.New(sess),
+						service: sess,
 						reader:  r,
 						writer:  w,
 					},
@@ -145,8 +138,8 @@ func TestNew(t *testing.T) {
 			}
 		}(),
 		func() test {
-			sess, _ := session.NewSession()
-			service := s3.New(sess)
+			sess := new(s3.S3)
+			service := sess
 			eg := errgroup.Get()
 			writer := new(writer.MockWriter)
 			return test{
@@ -186,8 +179,8 @@ func TestNew(t *testing.T) {
 			}
 		}(),
 		func() test {
-			sess, _ := session.NewSession()
-			service := s3.New(sess)
+			sess := new(s3.S3)
+			service := sess
 			eg := errgroup.Get()
 			reader := new(reader.MockReader)
 			return test{
@@ -224,8 +217,8 @@ func TestNew(t *testing.T) {
 			}
 		}(),
 		func() test {
-			sess, _ := session.NewSession()
-			service := s3.New(sess)
+			sess := new(s3.S3)
+			service := sess
 			eg := errgroup.Get()
 			return test{
 				name: "returns bucket and nil when reader and writer are created and no error occurs internally",
@@ -305,10 +298,7 @@ func TestNew_readerMaxChunkSize(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			sess, err := session.NewSession()
-			if err != nil {
-				t.Fatalf("session.NewSession() error = %v", err)
-			}
+			sess := new(s3.S3)
 			b, err := New(
 				WithSession(sess),
 				WithBucket("bucket"),
@@ -339,7 +329,7 @@ func Test_client_Open(t *testing.T) {
 	}
 	type fields struct {
 		eg          errgroup.Group
-		session     *session.Session
+		session     *s3.S3
 		service     *s3.S3
 		bucket      string
 		maxPartSize int64
@@ -407,7 +397,7 @@ func Test_client_Open(t *testing.T) {
 func Test_client_Close(t *testing.T) {
 	type fields struct {
 		eg          errgroup.Group
-		session     *session.Session
+		session     *s3.S3
 		service     *s3.S3
 		bucket      string
 		maxPartSize int64
@@ -477,7 +467,7 @@ func Test_client_Reader(t *testing.T) {
 		eg          errgroup.Group
 		reader      reader.Reader
 		writer      writer.Writer
-		session     *session.Session
+		session     *s3.S3
 		service     *s3.S3
 		bucket      string
 		maxPartSize int64
@@ -622,7 +612,7 @@ func Test_client_Writer(t *testing.T) {
 		eg          errgroup.Group
 		reader      reader.Reader
 		writer      writer.Writer
-		session     *session.Session
+		session     *s3.S3
 		service     *s3.S3
 		bucket      string
 		maxPartSize int64

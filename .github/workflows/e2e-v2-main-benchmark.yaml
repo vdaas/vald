@@ -22,6 +22,7 @@ on:
 concurrency:
   group: e2e-v2-main-benchmark-${{ github.sha }}
   cancel-in-progress: false
+permissions: {}
 defaults:
   run:
     shell: bash

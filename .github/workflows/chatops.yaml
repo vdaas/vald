@@ -30,6 +30,7 @@ on:
         description: "PR number to trigger actions on"
         required: true
         type: number
+permissions: {}
 env:
   COMMENT_BODY: ${{ github.event_name == 'issue_comment' && github.event.comment.body || github.event.inputs.comment }}
   USERNAME: ${{ github.event_name == 'issue_comment' && github.event.comment.user.login || github.event.sender.login }}
@@ -121,7 +122,7 @@ jobs:
     steps:
       - name: Check PR Comments
         id: check_comments_rebase
-        if: startsWith(env.COMMENT_BODY, '/rebase')
+        if: (github.event_name != 'issue_comment' || github.event.issue.pull_request != null) && startsWith(env.COMMENT_BODY, '/rebase')
         run: echo "BOOL_TRIGGERED=true" >> "$GITHUB_OUTPUT"
       - name: Check permissions
         if: steps.check_comments_rebase.outputs.BOOL_TRIGGERED == 'true'
@@ -150,11 +151,10 @@ jobs:
           -H "Content-Type:application/json" \
           -H "Authorization: token ${GITHUB_TOKEN}" \
           --request POST \
-          --data "{\"body\": \"**[REBASE]** Rebase triggered by ${USERNAME} for branch: ${BRANCH}\"}" \
+          --data "{\"body\": \"**[REBASE]** Rebase triggered by ${USERNAME} for PR #${PR_NUM}\"}" \
           $API_URL
         env:
           GITHUB_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
-          BRANCH: ${{ steps.check_comments_rebase.outputs.BRANCH_NAME }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.check_comments_rebase.outputs.BOOL_TRIGGERED == 'true' && steps.check_permissions.outputs.EXECUTABLE == 'true'
         with:
@@ -164,10 +164,72 @@ jobs:
       - name: Set Git config
         run: |
           git config --global --add safe.directory ${GITHUB_WORKSPACE}
+      - uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7.0.0
+        if: steps.check_comments_rebase.outputs.BOOL_TRIGGERED == 'true' && steps.check_permissions.outputs.EXECUTABLE == 'true'
+        with:
+          gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
+          git_user_signingkey: true
+          git_commit_gpgsign: true
       - name: Automatic Rebase
         if: steps.check_comments_rebase.outputs.BOOL_TRIGGERED == 'true' && steps.check_permissions.outputs.EXECUTABLE == 'true'
-        uses: cirrus-actions/rebase@b87d48154a87a85666003575337e27b8cd65f691 # 1.8
+        run: |
+          if [ -z "${GITHUB_USER}" ] || [ -z "${GITHUB_TOKEN}" ]; then
+            echo "GITHUB_USER or GITHUB_TOKEN is not set" >&2
+            exit 1
+          fi
+          curl -fsSL -H "Authorization: token ${GITHUB_TOKEN}" "${PR_INFO_URL}" > /tmp/pr_info.json
+          PR_STATE="$(jq -r '.state // empty' /tmp/pr_info.json)"
+          HEAD_BRANCH="$(jq -r '.head.ref // empty' /tmp/pr_info.json)"
+          BASE_BRANCH="$(jq -r '.base.ref // empty' /tmp/pr_info.json)"
+          HEAD_SHA="$(jq -r '.head.sha // empty' /tmp/pr_info.json)"
+          HEAD_REPO="$(jq -r '.head.repo.full_name // empty' /tmp/pr_info.json)"
+          BASE_REPO="$(jq -r '.base.repo.full_name // empty' /tmp/pr_info.json)"
+          MAINTAINER_CAN_MODIFY="$(jq -r '.maintainer_can_modify // false' /tmp/pr_info.json)"
+          if [ "${PR_STATE}" != "open" ]; then
+            echo "Refusing to rebase PR #${PR_NUM}: state is '${PR_STATE}', expected 'open'" >&2
+            exit 1
+          fi
+          if [ -z "${HEAD_BRANCH}" ] || [ -z "${BASE_BRANCH}" ] || [ -z "${HEAD_SHA}" ] || [ -z "${HEAD_REPO}" ] || [ -z "${BASE_REPO}" ]; then
+            echo "Cannot determine PR branch metadata for PR #${PR_NUM}" >&2
+            exit 1
+          fi
+          case "${HEAD_BRANCH}" in
+            -*) echo "Invalid head branch name: ${HEAD_BRANCH}" >&2; exit 1 ;;
+          esac
+          case "${BASE_BRANCH}" in
+            -*) echo "Invalid base branch name: ${BASE_BRANCH}" >&2; exit 1 ;;
+          esac
+          if ! git check-ref-format --branch "${HEAD_BRANCH}" >/dev/null 2>&1; then
+            echo "Invalid head branch ref format: ${HEAD_BRANCH}" >&2
+            exit 1
+          fi
+          if ! git check-ref-format --branch "${BASE_BRANCH}" >/dev/null 2>&1; then
+            echo "Invalid base branch ref format: ${BASE_BRANCH}" >&2
+            exit 1
+          fi
+          if [ "${HEAD_REPO}" != "${BASE_REPO}" ] && [ "${MAINTAINER_CAN_MODIFY}" != "true" ]; then
+            echo "Cannot push to fork PR #${PR_NUM}: maintainer_can_modify is false" >&2
+            exit 1
+          fi
+          BASIC_AUTH="$(printf '%s:%s' "${GITHUB_USER}" "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+          echo "::add-mask::${BASIC_AUTH}"
+          EXTRA_HEADER="AUTHORIZATION: basic ${BASIC_AUTH}"
+          echo "::add-mask::${EXTRA_HEADER}"
+          git remote set-url origin "https://github.com/${BASE_REPO}.git"
+          if [ "${HEAD_REPO}" != "${BASE_REPO}" ]; then
+            git remote remove pr-head 2>/dev/null || true
+            git remote add pr-head "https://github.com/${HEAD_REPO}.git"
+            HEAD_REMOTE="pr-head"
+          else
+            HEAD_REMOTE="origin"
+          fi
+          git -c "http.https://github.com/.extraheader=${EXTRA_HEADER}" fetch -- origin "refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+          git -c "http.https://github.com/.extraheader=${EXTRA_HEADER}" fetch -- "${HEAD_REMOTE}" "refs/heads/${HEAD_BRANCH}:refs/remotes/${HEAD_REMOTE}/${HEAD_BRANCH}"
+          git checkout -B "${HEAD_BRANCH}" "refs/remotes/${HEAD_REMOTE}/${HEAD_BRANCH}"
+          git rebase --gpg-sign -- "origin/${BASE_BRANCH}"
+          git -c "http.https://github.com/.extraheader=${EXTRA_HEADER}" push --force-with-lease="refs/heads/${HEAD_BRANCH}:${HEAD_SHA}" -- "${HEAD_REMOTE}" "HEAD:refs/heads/${HEAD_BRANCH}"
         env:
+          GITHUB_USER: ${{ secrets.DISPATCH_USER }}
           GITHUB_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
       - name: Failure comment
         if: failure()

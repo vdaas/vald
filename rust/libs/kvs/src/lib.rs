@@ -19,10 +19,13 @@
 //! to a dedicated thread pool managed by `tokio`. This version focuses on core
 //! functionality without Time-To-Live (TTL) features.
 //!
-//! The implementation uses `sled` as its underlying persistent storage engine to leverage
-//! its robust transactional capabilities, ensuring data consistency for bidirectional mappings.
+//! The implementation uses `redb` as its underlying persistent storage engine to leverage
+//! its ACID transactional capabilities, ensuring data consistency for bidirectional mappings.
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub mod map;
 
@@ -31,6 +34,38 @@ use crate::map::{
     codec::{Codec, WincodeCodec},
     error::Error,
 };
+
+/// Configuration options for opening the underlying `redb` database.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Config {
+    cache_capacity: Option<usize>,
+}
+
+fn resolve_db_path(path: &str) -> std::io::Result<PathBuf> {
+    let p = Path::new(path);
+    if !p.is_dir() && !path.ends_with('/') && p.extension().and_then(|e| e.to_str()) == Some("redb")
+    {
+        if let Some(dir) = p.parent()
+            && !dir.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(dir)?;
+        }
+        Ok(p.to_path_buf())
+    } else {
+        let db_file = p.join("kvs.redb");
+        if !db_file.exists() && p.join("conf").exists() && p.join("db").exists() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "legacy sled database detected in '{}'; migrate or remove existing sled files before initializing redb storage",
+                    p.display()
+                ),
+            ));
+        }
+        std::fs::create_dir_all(p)?;
+        Ok(db_file)
+    }
+}
 
 /// A builder for creating `Map` instances.
 ///
@@ -51,11 +86,11 @@ impl<M: MapBase<C = WincodeCodec>> MapBuilder<M, WincodeCodec> {
     ///
     /// # Arguments
     ///
-    /// * `path` - The path to the Sled database file.
+    /// * `path` - The path to the database file or directory.
     pub fn new(path: impl AsRef<str>) -> Self {
         Self {
             path: path.as_ref().to_string(),
-            codec: WincodeCodec::default(),
+            codec: WincodeCodec,
             config: Config::default(),
             scan_on_startup: true,
             _marker: std::marker::PhantomData,
@@ -89,42 +124,8 @@ impl<M: MapBase<C = C>, C: Codec> MapBuilder<M, C> {
     }
 
     /// Sets the cache capacity in bytes for the database.
-    ///
-    /// See: https://docs.rs/sled/0.34.7/sled/struct.Config.html#method.cache_capacity
     pub fn cache_capacity(mut self, to: u64) -> Self {
-        self.config = self.config.cache_capacity(to);
-        self
-    }
-
-    /// Sets the database access mode.
-    ///
-    /// See: https://docs.rs/sled/0.34.7/sled/struct.Config.html#method.mode
-    pub fn mode(mut self, to: Mode) -> Self {
-        self.config = self.config.mode(to);
-        self
-    }
-
-    /// Enables or disables transparent zstd compression.
-    ///
-    /// See: https://docs.rs/sled/0.34.7/sled/struct.Config.html#method.use_compression
-    pub fn use_compression(mut self, to: bool) -> Self {
-        self.config = self.config.use_compression(to);
-        self
-    }
-
-    /// Sets the zstd compression factor.
-    ///
-    /// See: https://docs.rs/sled/0.34.7/sled/struct.Config.html#method.compression_factor
-    pub fn compression_factor(mut self, to: i32) -> Self {
-        self.config = self.config.compression_factor(to);
-        self
-    }
-
-    /// If set to `true`, prints performance statistics when the `Db` is dropped.
-    ///
-    /// See: https://docs.rs/sled/0.34.7/sled/struct.Config.html#method.print_profile_on_drop
-    pub fn print_profile_on_drop(mut self, to: bool) -> Self {
-        self.config = self.config.print_profile_on_drop(to);
+        self.config.cache_capacity = Some(to as usize);
         self
     }
 
@@ -133,24 +134,24 @@ impl<M: MapBase<C = C>, C: Codec> MapBuilder<M, C> {
     /// This method creates the database file and initializes the map.
     /// It returns an `Arc` wrapped map instance.
     pub async fn build(self) -> Result<Arc<M>, Error> {
-        if let Some(dir) = std::path::Path::new(&self.path).parent() {
-            tokio::fs::create_dir_all(dir).await?;
-        }
+        let path = self.path;
+        let config = self.config;
+        let scan_on_startup = self.scan_on_startup;
+        let codec = self.codec;
+        let map = tokio::task::spawn_blocking(move || -> Result<M, Error> {
+            let db_path = resolve_db_path(&path)?;
+            let mut builder = redb::Database::builder();
+            if let Some(cache_size) = config.cache_capacity {
+                builder.set_cache_size(cache_size);
+            }
+            let db = builder.create(db_path)?;
+            M::new(db, scan_on_startup, codec)
+        })
+        .await??;
 
-        let db =
-            tokio::task::spawn_blocking(move || self.config.path(Path::new(&self.path)).open())
-                .await??;
-
-        let map = Arc::new(M::new(db, self.scan_on_startup, self.codec)?);
-
-        Ok(map)
+        Ok(Arc::new(map))
     }
 }
-
-/// Re-exports `sled::Config` to allow for configuration of the `Map``.
-pub use sled::Config;
-/// Re-exports `sled::Mode` to allow for configuration of the `Map`.
-pub use sled::Mode;
 
 /// Re-exports the `BidirectionalMap` implementation.
 ///
@@ -261,7 +262,7 @@ mod integration_tests {
     }
 
     async fn test_range_callback<M: MapBase<K = String, V = String, C = WincodeCodec>>(path: &str) {
-        let map = MapBuilder::<M>::new(&path).build().await.unwrap();
+        let map = MapBuilder::<M>::new(path).build().await.unwrap();
         let mut expected = HashMap::new();
         for i in 0..10 {
             let k = format!("key{}", i);
@@ -334,13 +335,13 @@ mod integration_tests {
         path: &str,
     ) {
         {
-            let map = MapBuilder::<M>::new(&path).build().await.unwrap();
+            let map = MapBuilder::<M>::new(path).build().await.unwrap();
             map.set("a".to_string(), "1".to_string(), 1).await.unwrap();
             map.set("b".to_string(), "2".to_string(), 2).await.unwrap();
             map.flush().await.unwrap();
         }
 
-        let map = MapBuilder::<M>::new(&path)
+        let map = MapBuilder::<M>::new(path)
             .disable_scan_on_startup()
             .build()
             .await
@@ -373,7 +374,7 @@ mod integration_tests {
         Fut1: Future<Output = ()> + Send,
         Fut2: Future<Output = ()> + Send,
     {
-        let map = MapBuilder::<M>::new(&path).build().await.unwrap();
+        let map = MapBuilder::<M>::new(path).build().await.unwrap();
 
         let num_items = 100;
         let items: Vec<_> = (0..num_items)
@@ -437,7 +438,7 @@ mod integration_tests {
                   key: String,
                   value: String,
                   i: usize| async move {
-            if i % 2 == 0 {
+            if i.is_multiple_of(2) {
                 let deleted_v = map.delete(key.as_str()).await.unwrap();
                 assert_eq!(deleted_v, value);
             } else {
@@ -467,5 +468,18 @@ mod integration_tests {
             assert_eq!(deleted_v, value);
         };
         test_concurrent_access(&path, f1, f2).await;
+    }
+
+    #[test]
+    fn test_resolve_db_path_rejects_legacy_sled_dir() {
+        let dir = format!("target/test_kvs_legacy_sled_{}", std::process::id());
+        let p = Path::new(&dir);
+        let _ = std::fs::remove_dir_all(p);
+        std::fs::create_dir_all(p).unwrap();
+        std::fs::write(p.join("conf"), b"legacy").unwrap();
+        std::fs::write(p.join("db"), b"legacy").unwrap();
+        let err = resolve_db_path(&dir).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_dir_all(p);
     }
 }

@@ -24,6 +24,7 @@ on:
   pull_request:
     types:
       - "labeled"
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -68,8 +69,6 @@ jobs:
         uses: ./.github/actions/setup-e2e
       - name: Run E2E MaxDimension
         run: |
-          go get github.com/vdaas/vald-client-go/v1/payload
-          go get github.com/vdaas/vald-client-go/v1/vald
           BIT=18
           RELEASE=`helm list | grep vald | awk '{print $1}'`
           while [ $BIT -ne 32 ]; do

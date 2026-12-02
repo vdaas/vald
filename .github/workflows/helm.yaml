@@ -21,6 +21,7 @@ on:
       - "v*.*.*"
       - "*.*.*-*"
       - "v*.*.*-*"
+permissions: {}
 defaults:
   run:
     shell: bash

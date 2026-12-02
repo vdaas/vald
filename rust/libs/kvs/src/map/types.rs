@@ -23,8 +23,8 @@ use std::hash::Hash;
 pub trait KeyType:
     Serialize
     + DeserializeOwned
-    + wincode::SchemaWrite<Src = Self>
-    + for<'de> wincode::SchemaRead<'de, Dst = Self>
+    + wincode::SchemaWrite<wincode::config::DefaultConfig, Src = Self>
+    + for<'de> wincode::SchemaRead<'de, wincode::config::DefaultConfig, Dst = Self>
     + Eq
     + Hash
     + Clone
@@ -37,8 +37,8 @@ pub trait KeyType:
 impl<
     T: Serialize
         + DeserializeOwned
-        + wincode::SchemaWrite<Src = T>
-        + for<'de> wincode::SchemaRead<'de, Dst = T>
+        + wincode::SchemaWrite<wincode::config::DefaultConfig, Src = T>
+        + for<'de> wincode::SchemaRead<'de, wincode::config::DefaultConfig, Dst = T>
         + Eq
         + Hash
         + Clone
@@ -57,8 +57,8 @@ impl<
 pub trait ValueType:
     Serialize
     + DeserializeOwned
-    + wincode::SchemaWrite<Src = Self>
-    + for<'de> wincode::SchemaRead<'de, Dst = Self>
+    + wincode::SchemaWrite<wincode::config::DefaultConfig, Src = Self>
+    + for<'de> wincode::SchemaRead<'de, wincode::config::DefaultConfig, Dst = Self>
     + Eq
     + Hash
     + Clone
@@ -71,8 +71,8 @@ pub trait ValueType:
 impl<
     T: Serialize
         + DeserializeOwned
-        + wincode::SchemaWrite<Src = T>
-        + for<'de> wincode::SchemaRead<'de, Dst = T>
+        + wincode::SchemaWrite<wincode::config::DefaultConfig, Src = T>
+        + for<'de> wincode::SchemaRead<'de, wincode::config::DefaultConfig, Dst = T>
         + Eq
         + Hash
         + Clone

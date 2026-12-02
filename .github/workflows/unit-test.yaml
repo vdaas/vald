@@ -39,6 +39,7 @@ on:
       - "cmd/**"
       - "tests/v2/e2e/metrics/**"
       - "Makefile.d/test.mk"
+permissions: {}
 defaults:
   run:
     shell: bash

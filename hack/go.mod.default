@@ -7,7 +7,12 @@ replace (
 	cloud.google.com/go/storage => cloud.google.com/go/storage upgrade
 	code.cloudfoundry.org/bytefmt => code.cloudfoundry.org/bytefmt upgrade
 	github.com/akrylysov/pogreb => github.com/akrylysov/pogreb upgrade
-	github.com/aws/aws-sdk-go => github.com/aws/aws-sdk-go upgrade
+	github.com/aws/aws-sdk-go-v2 => github.com/aws/aws-sdk-go-v2 upgrade
+	github.com/aws/aws-sdk-go-v2/config => github.com/aws/aws-sdk-go-v2/config upgrade
+	github.com/aws/aws-sdk-go-v2/credentials => github.com/aws/aws-sdk-go-v2/credentials upgrade
+	github.com/aws/aws-sdk-go-v2/feature/s3/manager => github.com/aws/aws-sdk-go-v2/feature/s3/manager upgrade
+	github.com/aws/aws-sdk-go-v2/service/s3 => github.com/aws/aws-sdk-go-v2/service/s3 upgrade
+	github.com/aws/smithy-go => github.com/aws/smithy-go upgrade
 	github.com/felixge/fgprof => github.com/felixge/fgprof upgrade
 	github.com/fsnotify/fsnotify => github.com/fsnotify/fsnotify upgrade
 	github.com/goccy/go-json => github.com/goccy/go-json upgrade

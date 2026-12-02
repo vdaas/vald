@@ -13,7 +13,6 @@
 // limitations under the License.
 
 use defer::defer;
-use kv::*;
 use observability::{ctx_span, tracer};
 use opentelemetry::{
     Context, KeyValue,
@@ -23,6 +22,7 @@ use proto::{
     meta::v1::meta_server,
     payload::v1::{Empty, meta},
 };
+use redb::{ReadableDatabase, ReadableTable};
 
 #[tonic::async_trait]
 impl meta_server::Meta for super::Meta {
@@ -39,16 +39,38 @@ impl meta_server::Meta for super::Meta {
         defer!(ctx.span().end());
 
         let key = request.into_inner().key;
-        let raw_key = Raw::from(key.as_bytes());
+        let db = self.db.clone();
+        let key_bytes = key.as_bytes().to_vec();
 
-        match self.bucket.get(&raw_key) {
-            Ok(Some(value_bytes)) => {
+        let value_opt = tokio::task::spawn_blocking(move || -> anyhow::Result<Option<Vec<u8>>> {
+            let read_txn = db.begin_read()?;
+            let table = read_txn.open_table(super::META_TABLE)?;
+            Ok(table.get(key_bytes.as_slice())?.map(|g| g.value().to_vec()))
+        })
+        .await
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Task join error",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Internal task error: {e}"))
+        })?
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Database error",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Database error: {e}"))
+        })?;
+
+        match value_opt {
+            Some(value_bytes) => {
                 ctx.span()
-                    .add_event("Key found", vec![KeyValue::new("key", key.clone())]);
+                    .add_event("Key found", vec![KeyValue::new("key", key)]);
 
                 let any_value = proto::google::protobuf::Any {
                     type_url: "type.googleapis.com/your.package.MessageType".to_string(),
-                    value: value_bytes.to_vec(),
+                    value: value_bytes,
                 };
                 let response = meta::Value {
                     value: Some(any_value),
@@ -56,17 +78,10 @@ impl meta_server::Meta for super::Meta {
 
                 Ok(tonic::Response::new(response))
             }
-            Ok(None) => {
+            None => {
                 ctx.span()
                     .add_event("Key not found", vec![KeyValue::new("key", key)]);
                 Err(tonic::Status::not_found("Key not found"))
-            }
-            Err(e) => {
-                ctx.span().add_event(
-                    "Database error",
-                    vec![KeyValue::new("error", e.to_string())],
-                );
-                Err(tonic::Status::internal(format!("Database error: {}", e)))
             }
         }
     }
@@ -116,26 +131,37 @@ impl meta_server::Meta for super::Meta {
             }
         };
 
-        let raw_key = Raw::from(key.as_bytes());
-        let raw_value = sled::IVec::from(value);
+        let db = self.db.clone();
+        let key_bytes = key.as_bytes().to_vec();
 
-        match self.bucket.set(&raw_key, &raw_value) {
-            Ok(_) => {
-                ctx.span()
-                    .add_event("Value set successfully", vec![KeyValue::new("key", key)]);
-                Ok(tonic::Response::new(Empty {}))
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let write_txn = db.begin_write()?;
+            {
+                let mut table = write_txn.open_table(super::META_TABLE)?;
+                table.insert(key_bytes.as_slice(), value.as_slice())?;
             }
-            Err(e) => {
-                ctx.span().add_event(
-                    "Failed to set value",
-                    vec![KeyValue::new("error", e.to_string())],
-                );
-                Err(tonic::Status::internal(format!(
-                    "Failed to set value: {}",
-                    e
-                )))
-            }
-        }
+            write_txn.commit()?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Task join error",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Internal task error: {e}"))
+        })?
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Failed to set value",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Failed to set value: {e}"))
+        })?;
+
+        ctx.span()
+            .add_event("Value set successfully", vec![KeyValue::new("key", key)]);
+        Ok(tonic::Response::new(Empty {}))
     }
 
     async fn delete(
@@ -151,24 +177,36 @@ impl meta_server::Meta for super::Meta {
         defer!(ctx.span().end());
 
         let key = request.into_inner().key;
-        let raw_key = Raw::from(key.as_bytes());
+        let db = self.db.clone();
+        let key_bytes = key.as_bytes().to_vec();
 
-        match self.bucket.remove(&raw_key) {
-            Ok(_) => {
-                ctx.span()
-                    .add_event("Key deleted successfully", vec![KeyValue::new("key", key)]);
-                Ok(tonic::Response::new(Empty {}))
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            let write_txn = db.begin_write()?;
+            {
+                let mut table = write_txn.open_table(super::META_TABLE)?;
+                table.remove(key_bytes.as_slice())?;
             }
-            Err(e) => {
-                ctx.span().add_event(
-                    "Failed to delete key",
-                    vec![KeyValue::new("error", e.to_string())],
-                );
-                Err(tonic::Status::internal(format!(
-                    "Failed to delete key: {}",
-                    e
-                )))
-            }
-        }
+            write_txn.commit()?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Task join error",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Internal task error: {e}"))
+        })?
+        .map_err(|e| {
+            ctx.span().add_event(
+                "Failed to delete key",
+                vec![KeyValue::new("error", e.to_string())],
+            );
+            tonic::Status::internal(format!("Failed to delete key: {e}"))
+        })?;
+
+        ctx.span()
+            .add_event("Key deleted successfully", vec![KeyValue::new("key", key)]);
+        Ok(tonic::Response::new(Empty {}))
     }
 }

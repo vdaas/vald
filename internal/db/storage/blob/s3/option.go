@@ -15,10 +15,10 @@
 package s3
 
 import (
-	"github.com/aws/aws-sdk-go/aws/session"
-	"github.com/aws/aws-sdk-go/service/s3/s3manager"
 	"github.com/vdaas/vald/internal/backoff"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/reader"
+	s3sdk "github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3"
+	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/writer"
 	"github.com/vdaas/vald/internal/sync/errgroup"
 	"github.com/vdaas/vald/internal/unit"
@@ -42,7 +42,7 @@ func WithErrGroup(eg errgroup.Group) Option {
 }
 
 // WithSession returns the option to set the session.
-func WithSession(sess *session.Session) Option {
+func WithSession(sess *s3sdk.S3) Option {
 	return func(c *client) error {
 		if sess != nil {
 			c.session = sess

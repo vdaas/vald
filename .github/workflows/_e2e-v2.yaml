@@ -65,6 +65,7 @@ on:
         required: false
       DISPATCH_TOKEN:
         required: false
+permissions: {}
 defaults:
   run:
     shell: bash

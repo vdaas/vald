@@ -16,7 +16,6 @@ package writer
 import (
 	"context"
 
-	"github.com/aws/aws-sdk-go/aws"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3iface"
 	"github.com/vdaas/vald/internal/db/storage/blob/s3/sdk/s3/s3manager"
 )
@@ -56,13 +55,13 @@ func (m *MockS3Manager) NewUploaderWithClient(
 }
 
 type MockUploadClient struct {
-	UploadWithContextFunc func(aws.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error)
+	UploadFunc func(context.Context, *s3manager.UploadInput, ...func(*s3manager.Uploader)) (*s3manager.UploadOutput, error)
 }
 
-func (m *MockUploadClient) UploadWithContext(
-	ctx aws.Context, input *s3manager.UploadInput, opts ...func(*s3manager.Uploader),
+func (m *MockUploadClient) Upload(
+	ctx context.Context, input *s3manager.UploadInput, opts ...func(*s3manager.Uploader),
 ) (*s3manager.UploadOutput, error) {
-	return m.UploadWithContextFunc(ctx, input, opts...)
+	return m.UploadFunc(ctx, input, opts...)
 }
 
 // MockWriteCloser represents mock of io.WriteCloser.

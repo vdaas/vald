@@ -28,6 +28,6 @@ tokio = { version = "1.53.1", features = ["full"] }
 serde_json = { version="1.0.151" }
 opentelemetry-semantic-conventions = { version = "0.32.1"}
 scopeguard = { version = "1.2.0"}
-paste = {version = "1.0.15"}
+pastey = "0.2.3"
 anyhow = { version = "1.0.104"}
 url = { version = "2.5.8"}

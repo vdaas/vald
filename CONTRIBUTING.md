@@ -68,16 +68,15 @@ Please submit the feature request [here](https://github.com/vdaas/vald/issues/ne
 
 ### Security Issue Report
 
-The Vald team and community have a serious concern about security issues.
+The Vald team and community take security seriously. **Do not** disclose suspected security vulnerabilities in public GitHub issues, pull requests, or public chat channels.
 
-Sensitive security-related issues should be reported to the security channel in [Vald Slack](https://join.slack.com/t/vald-community/shared_invite/zt-db2ky9o4-R_9p2sVp8xRwztVa8gfnPA).
+Please report sensitive security issues privately via **GitHub Private Vulnerability Reporting**:
 
-We appreciate your efforts to disclose your findings.<br>
-If the security issue is caused by a third-party module, we will contact the module owner and ask for a fix.
+- <https://github.com/vdaas/vald/security/advisories/new>
 
-We will consider using another third-party module if the vulnerable module is not actively maintained anymore.
+If you cannot use GitHub Security Advisories, contact `vald@vdaas.org` as documented in [SECURITY.md](./SECURITY.md).
 
-Please submit the security issue report [here](https://github.com/vdaas/vald/issues/new?assignees=&labels=type%2Fsecurity%2C+priority%2Fmedium%2C+team%2Fcore%2C+team%2Fsre&template=security_issue_report.md&title=)
+We appreciate responsible disclosure. When a vulnerability involves a third-party dependency, maintainers coordinate fixes with upstream or migrate to a maintained alternative.
 
 ## Contributing Source Code
 

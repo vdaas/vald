@@ -28,6 +28,7 @@ on:
     paths:
       - "charts/**"
       - "k8s/**"
+permissions: {}
 defaults:
   run:
     shell: bash

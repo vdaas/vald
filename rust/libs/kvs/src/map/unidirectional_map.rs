@@ -12,15 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use redb::{Database, ReadableTable, ReadableTableMetadata, TableDefinition};
 use serde::Serialize;
-use sled::{
-    Db, IVec, Tree,
-    transaction::{ConflictableTransactionError, TransactionError},
-};
 use std::sync::atomic::AtomicUsize;
 use std::{borrow::Borrow, sync::Arc};
 use tracing::instrument;
-use wincode::SchemaWrite;
+use wincode::{SchemaWrite, config::DefaultConfig};
 
 use crate::map::{
     base::MapBase,
@@ -29,14 +26,11 @@ use crate::map::{
     types::{KeyType, ValueType},
 };
 
-const TREE_NAME: &str = "tree";
-/// A map implementation that stores key-value pairs in a single Sled tree.
-///
-/// This is a basic key-value store where each key is associated with a single value.
-/// It uses the `Map` trait for its core functionality.
+const TABLE: TableDefinition<'static, &'static [u8], &'static [u8]> = TableDefinition::new("tree");
+
+/// A map implementation that stores key-value pairs in a single `redb` table.
 pub struct UnidirectionalMap<K: KeyType, V: ValueType, C: Codec> {
-    db: Arc<Db>,
-    tree: Tree,
+    db: Arc<Database>,
     len: AtomicUsize,
     codec: Arc<C>,
     _marker: std::marker::PhantomData<(K, V)>,
@@ -47,12 +41,12 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for UnidirectionalMap<K, V, C> 
     type V = V;
     type C = C;
 
-    fn _db(&self) -> &Arc<Db> {
+    fn _db(&self) -> &Arc<Database> {
         &self.db
     }
 
-    fn _tree(&self) -> &sled::Tree {
-        &self.tree
+    fn _table(&self) -> TableDefinition<'static, &'static [u8], &'static [u8]> {
+        TABLE
     }
 
     fn _len(&self) -> &AtomicUsize {
@@ -67,9 +61,9 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for UnidirectionalMap<K, V, C> 
     fn get<Q>(&self, key: &Q) -> impl Future<Output = Result<(Self::V, u128), Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        self.perform_get(key, &self.tree)
+        self.perform_get(key, TABLE)
     }
 
     #[instrument(skip(self, key, value, timestamp))]
@@ -79,29 +73,36 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for UnidirectionalMap<K, V, C> 
         value: Self::V,
         timestamp: u128,
     ) -> impl Future<Output = Result<(), Error>> + Send {
-        let t = self.tree.clone();
-        let f = set_transaction_func(t);
-        self.perform_set(key, value, timestamp, f)
+        self.perform_set(key, value, timestamp, set_transaction_func)
     }
 
     #[instrument(skip(self, key))]
     fn delete<Q>(&self, key: &Q) -> impl Future<Output = Result<Self::V, Error>> + Send
     where
         Self::K: Borrow<Q>,
-        Q: Serialize + SchemaWrite<Src = Q> + ?Sized + Sync,
+        Q: Serialize + SchemaWrite<DefaultConfig, Src = Q> + ?Sized + Sync,
     {
-        let t = self.tree.clone();
-        let f = delete_transaction_func(t);
-        self.perform_delete(key, f)
+        self.perform_delete(key, delete_transaction_func)
     }
 
-    fn new(db: Db, scan_on_startup: bool, codec: C) -> Result<UnidirectionalMap<K, V, C>, Error> {
-        let tree = db.open_tree(TREE_NAME)?;
-        let initial_len = if scan_on_startup { tree.len() } else { 0 };
+    fn new(
+        db: Database,
+        scan_on_startup: bool,
+        codec: C,
+    ) -> Result<UnidirectionalMap<K, V, C>, Error> {
+        let write_txn = db.begin_write()?;
+        let initial_len = {
+            let table = write_txn.open_table(TABLE)?;
+            if scan_on_startup {
+                table.len()? as usize
+            } else {
+                0
+            }
+        };
+        write_txn.commit()?;
 
         Ok(UnidirectionalMap {
             db: Arc::new(db),
-            tree: tree,
             len: AtomicUsize::new(initial_len),
             codec: Arc::new(codec),
             _marker: std::marker::PhantomData,
@@ -111,42 +112,40 @@ impl<K: KeyType, V: ValueType, C: Codec> MapBase for UnidirectionalMap<K, V, C> 
 
 // --- Private Helper Methods ---
 
-/// function generator for set transaction
 fn set_transaction_func(
-    t: Tree,
-) -> impl FnOnce(Vec<u8>, Vec<u8>, u128) -> Result<bool, TransactionError<Error>> + Send + 'static {
-    move |key: Vec<u8>, value: Vec<u8>, timestamp: u128| -> Result<bool, TransactionError<Error>> {
-        let encoded_payload = wincode::serialize(&(value.clone(), timestamp)).map_err(|e| {
-            TransactionError::Abort(Error::Codec {
-                source: Box::new(e),
-            })
-        })?;
-        (&t).transaction(move |tx| {
-            let is_new = !tx.get(key.as_slice())?.is_some();
-            tx.insert(key.as_slice(), IVec::from(encoded_payload.clone()))?;
-
-            Ok(is_new)
-        })
-    }
+    db: Arc<Database>,
+    key: Vec<u8>,
+    value: Vec<u8>,
+    timestamp: u128,
+) -> Result<bool, Error> {
+    let encoded_payload = wincode::serialize(&(value, timestamp)).map_err(|e| Error::Codec {
+        source: Box::new(e),
+    })?;
+    let write_txn = db.begin_write()?;
+    let is_new = {
+        let mut table = write_txn.open_table(TABLE)?;
+        let is_new = table.get(key.as_slice())?.is_none();
+        table.insert(key.as_slice(), encoded_payload.as_slice())?;
+        is_new
+    };
+    write_txn.commit()?;
+    Ok(is_new)
 }
 
-/// function generator for delete transaction
-fn delete_transaction_func(
-    t: Tree,
-) -> impl FnOnce(Vec<u8>) -> Result<Option<Vec<u8>>, TransactionError<Error>> + Send + 'static {
-    move |key: Vec<u8>| -> Result<Option<Vec<u8>>, TransactionError<Error>> {
-        (&t).transaction(move |tx| {
-            if let Some(payload_ivec) = tx.remove(key.as_slice())? {
-                let (inverse_key_bytes, _): (Vec<u8>, u128) = wincode::deserialize(&payload_ivec)
-                    .map_err(|e| {
-                    ConflictableTransactionError::Abort(Error::Codec {
-                        source: Box::new(e),
-                    })
+fn delete_transaction_func(db: Arc<Database>, key: Vec<u8>) -> Result<Option<Vec<u8>>, Error> {
+    let write_txn = db.begin_write()?;
+    let deleted = {
+        let mut table = write_txn.open_table(TABLE)?;
+        if let Some(payload_guard) = table.remove(key.as_slice())? {
+            let (val_bytes, _): (Vec<u8>, u128) = wincode::deserialize(payload_guard.value())
+                .map_err(|e| Error::Codec {
+                    source: Box::new(e),
                 })?;
-                Ok(Some(inverse_key_bytes))
-            } else {
-                Ok(None)
-            }
-        })
-    }
+            Some(val_bytes)
+        } else {
+            None
+        }
+    };
+    write_txn.commit()?;
+    Ok(deleted)
 }

@@ -19,6 +19,7 @@ on:
     branches:
       - main
   pull_request:
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -94,7 +95,7 @@ jobs:
         if: ${{ steps.check_diff.outputs.HAS_GIT_DIFF == 'true' }}
         run: |
           LATEST=$(make version/vald | grep -o -E "[0-9]+\.[0-9]+")
-          if ${LATEST} eq "1.7"; then
+          if [ "${LATEST}" = "1.7" ]; then
             echo "LABELS=release/v${LATEST}" >> $GITHUB_OUTPUT
           else
             SUPPORT=$(echo ${LATEST} | awk '{print $1-0.1}')

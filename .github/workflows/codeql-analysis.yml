@@ -30,11 +30,9 @@ on:
       - main
       - "release/v*.*"
       - "!release/v*.*.*"
-    paths:
-      - ".github/workflows/codeql-analysis.yaml"
-      - "**.go"
   schedule:
     - cron: "0 1 * * *"
+permissions: {}
 defaults:
   run:
     shell: bash
@@ -59,7 +57,6 @@ jobs:
     runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     env:
       CODEQL_ENABLE_EXPERIMENTAL_FEATURES: true
-      CODEQL_ACTION_TEST_MODE: true
     needs: [detect-ci-container]
     permissions:
       security-events: write
