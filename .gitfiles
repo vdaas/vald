@@ -187,6 +187,7 @@ Makefile.d/k8s.mk
 Makefile.d/kind.mk
 Makefile.d/lint.mk
 Makefile.d/minikube.mk
+Makefile.d/patches/ngt-skip-empty-index-slots.patch
 Makefile.d/proto.mk
 Makefile.d/test.mk
 Makefile.d/tls.mk

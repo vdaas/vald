@@ -133,3 +133,8 @@ CVE-2026-78661 exp:2026-12-07
 # Accept this DoS finding only in the development image; remove after
 # upstream k9s releases a build with a patched containerd/v2.
 CVE-2026-95839 exp:2026-12-24
+
+# Reason: helm-docs v1.15.1 is the latest upstream release and bundles an
+# affected gomarkdown/markdown version. Accept this DoS finding only in the
+# development image and remove the exception after a patched tool release.
+CVE-2026-102941 exp:2026-12-11
