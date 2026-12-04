@@ -474,9 +474,14 @@ openblas/install:
 		&& $(SUDO) apt-get install -y --no-install-recommends libopenblas-dev liblapack-dev gfortran; } || true; \
 	fi
 
+# NGT 2.9.1's flat repository returns a header for deleted slots. Patch the
+# index builder's emptiness check and rebuild cached installations without it.
+NGT_EMPTY_SLOT_PATCH := $(ROOTDIR)/Makefile.d/patches/ngt-skip-empty-index-slots.patch
+NGT_INSTALL_STAMP := $(LIB_PATH)/.ngt-$(NGT_VERSION)-empty-slots
+
 .PHONY: ngt/install
 ## install NGT
-ngt/install: $(USR_LOCAL)/include/NGT/Capi.h
+ngt/install: $(NGT_INSTALL_STAMP)
 
 # LLVM libomp is only linked when building with clang: a fully static glibc
 # binary carrying static libomp segfaults during process startup before any
@@ -484,7 +489,7 @@ ngt/install: $(USR_LOCAL)/include/NGT/Capi.h
 # empty --previous logs on both the GCC and clang images). With GCC, cmake's
 # FindOpenMP resolves -fopenmp to libgomp, the runtime this agent has always
 # shipped with.
-$(USR_LOCAL)/include/NGT/Capi.h: | ninja/install openblas/install $(if $(findstring clang,$(notdir $(CC))),$(LIB_PATH)/libomp.a)
+$(NGT_INSTALL_STAMP): $(NGT_EMPTY_SLOT_PATCH) | ninja/install openblas/install $(if $(findstring clang,$(notdir $(CC))),$(LIB_PATH)/libomp.a)
 	$(call cmake-install,https://github.com/NGT-labs/NGT.git,ngt, \
 		-DNGT_LARGE_DATASET=ON \
 		$(if $(filter arm64,$(subst aarch64,arm64,$(ARCH))),,-DNGT_AVX2=ON) \
@@ -510,7 +515,10 @@ $(USR_LOCAL)/include/NGT/Capi.h: | ninja/install openblas/install $(if $(findstr
 		mkdir -p $(TEMP_DIR)/ngt/build/bin/ngt $(TEMP_DIR)/ngt/build/bin/qbg && touch $(TEMP_DIR)/ngt/build/bin/ngt/ngt $(TEMP_DIR)/ngt/build/bin/qbg/qbg, \
 		v$(NGT_VERSION), \
 		, \
-		ngt)
+		ngt, \
+		, \
+		git -C $(TEMP_DIR)/ngt apply $(NGT_EMPTY_SLOT_PATCH))
+	$(SUDO) touch $@
 
 .PHONY: faiss/install
 ## install Faiss
