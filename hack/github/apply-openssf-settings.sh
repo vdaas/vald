@@ -82,11 +82,17 @@ case "${REPO}" in
 		;;
 esac
 
-resolve_contexts_json() {
+resolve_status_checks_json() {
 	if [ -n "${REQUIRED_STATUS_CHECKS}" ]; then
-		printf '%s' "${REQUIRED_STATUS_CHECKS}" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
+		printf '%s' "${REQUIRED_STATUS_CHECKS}" | jq -Rc '{contexts: (split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0)))}'
 	else
-		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" --jq '.contexts // []'
+		# A null app_id allows any app. The update API represents that as -1.
+		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" | jq -c '
+			if .checks != null then
+				{contexts: [], checks: [.checks[] | {context, app_id: (.app_id // -1)}]}
+			else
+				{contexts: (.contexts // [])}
+			end'
 	fi
 }
 
@@ -154,16 +160,13 @@ if [ "${MODE}" = "--check" ]; then
 	exit 0
 fi
 
-if ! CONTEXTS_JSON="$(resolve_contexts_json)"; then
+if ! STATUS_CHECKS_JSON="$(resolve_status_checks_json)"; then
 	echo "ERROR: unable to resolve required status checks for ${REPO} (${BRANCH}); aborting without modifying repository settings" >&2
 	exit 1
 fi
 RESTRICTIONS_JSON="$(gh api "repos/${REPO}/branches/${BRANCH}/protection" | jq -c '.restrictions | if . == null then null else {users: [.users[].login], teams: [.teams[].slug], apps: [.apps[].slug]} end')"
-PROTECTION_PAYLOAD="$(jq -n --argjson contexts "${CONTEXTS_JSON}" --argjson restrictions "${RESTRICTIONS_JSON}" '{
-	required_status_checks: {
-		strict: true,
-		contexts: $contexts
-	},
+PROTECTION_PAYLOAD="$(jq -n --argjson status_checks "${STATUS_CHECKS_JSON}" --argjson restrictions "${RESTRICTIONS_JSON}" '{
+	required_status_checks: ({strict: true} + $status_checks),
 	enforce_admins: true,
 	required_pull_request_reviews: {
 		dismiss_stale_reviews: true,
