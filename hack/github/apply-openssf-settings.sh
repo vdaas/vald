@@ -86,7 +86,7 @@ resolve_contexts_json() {
 	if [ -n "${REQUIRED_STATUS_CHECKS}" ]; then
 		printf '%s' "${REQUIRED_STATUS_CHECKS}" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
 	else
-		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" --jq '.contexts // []' 2>/dev/null || echo '[]'
+		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" --jq '.contexts // []'
 	fi
 }
 
@@ -154,7 +154,10 @@ if [ "${MODE}" = "--check" ]; then
 	exit 0
 fi
 
-CONTEXTS_JSON="$(resolve_contexts_json)"
+if ! CONTEXTS_JSON="$(resolve_contexts_json)"; then
+	echo "ERROR: unable to resolve required status checks for ${REPO} (${BRANCH}); aborting without modifying repository settings" >&2
+	exit 1
+fi
 PROTECTION_PAYLOAD="$(jq -n --argjson contexts "${CONTEXTS_JSON}" '{
 	required_status_checks: {
 		strict: true,
