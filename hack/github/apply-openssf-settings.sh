@@ -86,7 +86,7 @@ resolve_contexts_json() {
 	if [ -n "${REQUIRED_STATUS_CHECKS}" ]; then
 		printf '%s' "${REQUIRED_STATUS_CHECKS}" | jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0))'
 	else
-		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" --jq '.contexts // []' 2>/dev/null || echo '[]'
+		gh api "repos/${REPO}/branches/${BRANCH}/protection/required_status_checks" --jq '.contexts // []'
 	fi
 }
 
@@ -154,8 +154,12 @@ if [ "${MODE}" = "--check" ]; then
 	exit 0
 fi
 
-CONTEXTS_JSON="$(resolve_contexts_json)"
-PROTECTION_PAYLOAD="$(jq -n --argjson contexts "${CONTEXTS_JSON}" '{
+if ! CONTEXTS_JSON="$(resolve_contexts_json)"; then
+	echo "ERROR: unable to resolve required status checks for ${REPO} (${BRANCH}); aborting without modifying repository settings" >&2
+	exit 1
+fi
+RESTRICTIONS_JSON="$(gh api "repos/${REPO}/branches/${BRANCH}/protection" | jq -c '.restrictions | if . == null then null else {users: [.users[].login], teams: [.teams[].slug], apps: [.apps[].slug]} end')"
+PROTECTION_PAYLOAD="$(jq -n --argjson contexts "${CONTEXTS_JSON}" --argjson restrictions "${RESTRICTIONS_JSON}" '{
 	required_status_checks: {
 		strict: true,
 		contexts: $contexts
@@ -167,7 +171,7 @@ PROTECTION_PAYLOAD="$(jq -n --argjson contexts "${CONTEXTS_JSON}" '{
 		required_approving_review_count: 2,
 		require_last_push_approval: true
 	},
-	restrictions: null,
+	restrictions: $restrictions,
 	required_linear_history: true,
 	allow_force_pushes: false,
 	allow_deletions: false,
