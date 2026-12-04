@@ -537,6 +537,7 @@ func TestExistsGetObjectIndexedNewerThanQueued(t *testing.T) {
 		exists     bool
 	}{
 		{name: "insert then delete older than the indexed object", operations: []string{operationInsert, operationDelete}, exists: true},
+		{name: "delete then insert older than the indexed object", operations: []string{operationDelete, operationInsert}, exists: true},
 		{name: "delete older than the indexed object", operations: []string{operationDelete}, exists: true},
 	}
 	for _, tt := range tests {
@@ -564,8 +565,8 @@ func TestExistsGetObjectIndexedNewerThanQueued(t *testing.T) {
 					}
 				}
 			}
-			if _, exists := Exists(kv, vq, uuid); exists != tt.exists {
-				t.Fatalf("got %v, want %v", exists, tt.exists)
+			if gotOID, exists := Exists(kv, vq, uuid); gotOID != oid || exists != tt.exists {
+				t.Errorf("Exists() = (%d, %t), want (%d, %t)", gotOID, exists, oid, tt.exists)
 			}
 			vec, got, err := GetObject(kv, vq, uuid, func(uint32) ([]float32, error) {
 				return indexedVector, nil

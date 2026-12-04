@@ -30,38 +30,34 @@ func (e objectIDNotFoundError) Error() string {
 	return "uuid " + string(e) + "'s object id not found"
 }
 
-func Exists(kv kvs.BidiMap, vq vqueue.Queue, uuid string) (oid uint32, ok bool) {
-	var its, dts, kts int64
-	_, its, dts, ok = vq.GetVectorWithTimestamp(uuid)
-	if !ok {
-		oid, kts, ok = kv.Get(uuid)
-		if !ok {
-			return 0, false
-		}
-		// The object is only gone when the queued delete is not older than the indexed object
-		// either; a delete older than it is skipped by CreateIndex (see UpdateTimestamp).
-		if dts != 0 && dts >= its && dts >= kts {
-			return 0, false
-		}
+// CreateIndex skips an insert at or below the indexed timestamp unless a queued
+// delete first removes the indexed object.
+func queuedInsertSupersedesIndex(its, dts, kts int64) bool {
+	return its > kts || (dts != 0 && dts >= kts)
+}
+
+func Exists(kv kvs.BidiMap, vq vqueue.Queue, uuid string) (uint32, bool) {
+	_, its, dts, exists := vq.GetVectorWithTimestamp(uuid)
+	oid, kts, ok := kv.Get(uuid)
+	if exists && (!ok || queuedInsertSupersedesIndex(its, dts, kts)) {
+		return 0, true
 	}
-	return oid, ok
+	if !ok || (dts != 0 && dts >= its && dts >= kts) {
+		return 0, false
+	}
+	return oid, true
 }
 
 func GetObject(
 	kv kvs.BidiMap, vq vqueue.Queue, uuid string, getVectorFn func(oid uint32) ([]float32, error),
 ) (vec []float32, timestamp int64, err error) {
 	vec, its, dts, exists := vq.GetVectorWithTimestamp(uuid)
-	if exists {
+	oid, kts, ok := kv.Get(uuid)
+	if exists && (!ok || queuedInsertSupersedesIndex(its, dts, kts)) {
 		return vec, its, nil
 	}
 
-	oid, kts, ok := kv.Get(uuid)
-	if !ok {
-		return nil, 0, objectIDNotFoundError(uuid)
-	}
-
-	// As in Exists: a queued delete older than the indexed object does not hide it.
-	if dts != 0 && dts >= its && dts >= kts {
+	if !ok || (dts != 0 && dts >= its && dts >= kts) {
 		return nil, 0, objectIDNotFoundError(uuid)
 	}
 
