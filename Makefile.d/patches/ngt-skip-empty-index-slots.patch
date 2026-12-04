@@ -1,0 +1,12 @@
+diff --git a/lib/NGT/Index.cpp b/lib/NGT/Index.cpp
+--- a/lib/NGT/Index.cpp
++++ b/lib/NGT/Index.cpp
+@@ -1605,7 +1605,7 @@ static size_t searchMultipleQueryForCreation(GraphIndex &neighborhoodGraph, NGT::
+       break;
+     }
+     auto oid = insertionOrder.empty() ? id : insertionOrder.getID(id);
+-    if (repo[oid] == 0) {
++    if (repo.isEmpty(oid)) {
+       continue;
+     }
+     if (neighborhoodGraph.NeighborhoodGraph::property.graphType != NeighborhoodGraph::GraphTypeBKNNG) {
