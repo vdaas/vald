@@ -28,6 +28,11 @@ import (
 )
 
 // Queue represents vector queue cache interface.
+//
+// Entries are ordered by timestamp. When the insert and the delete of the same uuid carry
+// the same timestamp, the later operation wins: every entry carries a per-operation sequence
+// allocated on push, so a re-push (including a rollback restore) counts as a later operation.
+// The sequence is local to the process; it is not shared with other agents.
 type Queue interface {
 	PushInsert(uuid string, vector []float32, timestamp int64) error
 	PushDelete(uuid string, timestamp int64) error
@@ -49,8 +54,11 @@ type Queue interface {
 type vqueue struct {
 	il, dl sync.Map[string, index]
 	ic, dc uint64
-	// seq is a monotonic per-operation sequence used as a last-write-wins
-	// tiebreaker when insert and delete timestamps collide in the same nanosecond.
+	// seq is a monotonic per-operation tiebreaker for equal timestamps. It is written on every
+	// push, so keep it off the cache line that holds the read-mostly ic/dc counters. The order it
+	// encodes is local arrival order: a re-push (a rollback restore) counts as a later operation,
+	// and every agent process keeps its own sequence.
+	_   [64]byte
 	seq uint64
 }
 
@@ -181,10 +189,11 @@ func (v *vqueue) GetVectorWithTimestamp(uuid string) (vec []float32, its, dts in
 }
 
 // getVector returns the vector and timestamps stored in the queue.
-// If the same UUID exists in the insert queue and the delete queue, the timestamp is compared.
-// And the vector is returned if the insert operation is newer than the delete operation.
-// When timestamps collide, last-write-wins uses the per-operation sequence so a later
-// sequential PushInsert exists even if both operations share the same nanosecond.
+// If the same UUID exists in the insert queue and the delete queue, the operations are compared:
+// the vector is returned when the insert is the later operation. Timestamps remain the primary
+// order; equal timestamps fall back to the per-operation sequence, so delete-then-insert keeps
+// the vector. The sequence is allocated on push, so a re-push (for example the rollback restore
+// in memstore.UpdateTimestamp) counts as a new, later operation.
 func (v *vqueue) getVector(
 	uuid string, enableDeleteTimestamp bool,
 ) (vec []float32, its, dts int64, ok bool) {
@@ -199,7 +208,7 @@ func (v *vqueue) getVector(
 			// data not in the delete queue and insert queue then return not exists(false)
 			return nil, 0, 0, false
 		}
-		// data not in theinsert queue and exists in delete queue then return not exists(false) with delete index timestamp
+		// data not in the insert queue and exists in delete queue then return not exists(false) with delete index timestamp
 		return nil, 0, didx.timestamp, false
 	}
 	vec, its = iidx.vector, iidx.timestamp
@@ -209,9 +218,9 @@ func (v *vqueue) getVector(
 		return vec, its, 0, vec != nil // usually vec is non-nil which means true
 	}
 	dts = didx.timestamp
-	// data exists both queue, compare operations if insert is newer than delete last value will true.
-	// Same-timestamp update still works when delete is issued first then insert (seq makes insert newer).
-	return vec, its, dts, vec != nil && newerIndex(iidx, didx) // ususaly vec is non-nil
+	// The data exists in both queues: the later operation wins. Equal timestamps resolve through
+	// the per-operation sequence, so a delete followed by an insert keeps the vector.
+	return vec, its, dts, vec != nil && newerIndex(iidx, didx) // usually vec is non-nil
 }
 
 // IVExists returns timestamp of iv and true if there is the UUID in the insert queue.

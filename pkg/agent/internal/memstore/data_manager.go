@@ -31,14 +31,16 @@ func (e objectIDNotFoundError) Error() string {
 }
 
 func Exists(kv kvs.BidiMap, vq vqueue.Queue, uuid string) (oid uint32, ok bool) {
-	var its, dts int64
+	var its, dts, kts int64
 	_, its, dts, ok = vq.GetVectorWithTimestamp(uuid)
 	if !ok {
-		oid, _, ok = kv.Get(uuid)
+		oid, kts, ok = kv.Get(uuid)
 		if !ok {
 			return 0, false
 		}
-		if dts != 0 && dts >= its {
+		// The object is only gone when the queued delete is not older than the indexed object
+		// either; a delete older than it is skipped by CreateIndex (see UpdateTimestamp).
+		if dts != 0 && dts >= its && dts >= kts {
 			return 0, false
 		}
 	}
@@ -58,7 +60,8 @@ func GetObject(
 		return nil, 0, objectIDNotFoundError(uuid)
 	}
 
-	if dts != 0 && dts >= its {
+	// As in Exists: a queued delete older than the indexed object does not hide it.
+	if dts != 0 && dts >= its && dts >= kts {
 		return nil, 0, objectIDNotFoundError(uuid)
 	}
 
@@ -95,7 +98,7 @@ func ListObjectFunc(
 				dup[uuid] = struct{}{}
 				return f(uuid, oid, ts)
 			}
-			// exist in kv and kvs data is newer thavqueue skip and process it at kvs.Range
+			// exist in kv and kvs data is newer than vqueue skip and process it at kvs.Range
 			return true
 		}
 		// not exist in kv
@@ -169,11 +172,13 @@ func UpdateTimestamp(
 			return vq.PushDelete(uuid, pdts)
 		}
 		return nil // successfully update the vqueue
-	case vqok && kvok && its <= kts && (force || kts < ts):
-		// The queued insert is not newer than the indexed object, so CreateIndex skips it
-		// (and the older delete); the indexed object is the object. Update it and drop
-		// the stale entries instead of re-queuing the insert at ts, which would let it
-		// replace the newer indexed object.
+	case vqok && kvok && its <= kts && dts < kts && (force || kts < ts):
+		// The queued insert is not newer than the indexed object and the queued delete is older
+		// than it, so CreateIndex skips both; the indexed object is the object. Update it and
+		// drop the stale entries instead of re-queuing the insert at ts, which would let it
+		// replace the newer indexed object. When the delete and the indexed object share a
+		// timestamp CreateIndex applies that delete (kts <= dts) and then the queued insert, so
+		// a queue whose insert wins the tie must fall through and re-queue the vector instead.
 		if !kv.SetTimestamp(uuid, oid, ts) {
 			return UpdateTimestamp(kv, vq, uuid, ts, force)
 		}
