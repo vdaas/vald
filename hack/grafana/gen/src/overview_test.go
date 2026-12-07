@@ -19,9 +19,10 @@ import (
 
 	"github.com/grafana/grafana-foundation-sdk/go/dashboard"
 	"github.com/vdaas/vald/internal/encoding/json"
+	"github.com/vdaas/vald/internal/strings"
 )
 
-func TestBackoffPanelsSplitRPCAndNonRPCNames(t *testing.T) {
+func TestBackoffPanelQueries(t *testing.T) {
 	t.Parallel()
 
 	model, err := func() (dashboard.Dashboard, error) {
@@ -50,27 +51,35 @@ func TestBackoffPanelsSplitRPCAndNonRPCNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// backoff_name values as internal/backoff records them: RPC backoffs carry the gRPC method,
-	// the others the caller function trimmed by internal/info, a bare target address or the fallback.
+	// backoff_name values as internal/backoff records them: RPC backoffs carry the gRPC method, with or
+	// without the target address, the others the caller function trimmed by internal/info, a bare target
+	// address or the fallback.
 	names := []struct {
 		name string
-		rpc  bool
+		rpc  string // the "<service>/<method>" of an RPC backoff; empty for the others
 	}{
-		{name: "vald.v1.Search/Search/10.0.0.1:8081", rpc: true},
-		{name: "discoverer.v1.Discoverer/Nodes", rpc: true},
-		{name: "backoff.resolveBackoffName", rpc: false},
-		{name: "10.0.0.1:8081", rpc: false},
-		{name: "unknown backoff", rpc: false},
+		{name: "vald.v1.Search/Search/10.0.0.1:8081", rpc: "vald.v1.Search/Search"},
+		{name: "vald.v1.Insert/Insert", rpc: "vald.v1.Insert/Insert"},
+		{name: "discoverer.v1.Discoverer/Nodes", rpc: "discoverer.v1.Discoverer/Nodes"},
+		{name: "backoff.resolveBackoffName"},
+		{name: "10.0.0.1:8081"},
+		{name: "unknown backoff"},
 	}
 	matcher := regexp.MustCompile(`backoff_name(=~|!~)"([^"]*)"`)
+	rpcLabel := regexp.MustCompile(`"rpc", "\$1", "backoff_name", "([^"]*)"`)
+	// Prometheus anchors label regexps at both ends.
+	anchored := func(re string) *regexp.Regexp {
+		return regexp.MustCompile("^(?s:" + re + ")$")
+	}
 
 	tests := []struct {
-		title string
-		rpc   bool
+		title    string
+		rpc      bool
+		counters []string
 	}{
-		{title: "Backoff Retry Count (Vald LB Gateway)", rpc: true},
-		{title: "Backoff Retry Count / Agent Completed RPCs (Vald LB Gateway)", rpc: true},
-		{title: "Backoff Retry Count (Non-RPC) (Vald LB Gateway)", rpc: false},
+		{title: "Backoff Retry Count (Vald LB Gateway)", rpc: true, counters: []string{backoffRetryCount}},
+		{title: "Backoff Retry Count / Agent Completed RPCs (Vald LB Gateway)", rpc: true, counters: []string{backoffRetryCount, serverCompletedRPCs}},
+		{title: "Backoff Retry Count (Non-RPC) (Vald LB Gateway)", rpc: false, counters: []string{backoffRetryCount}},
 	}
 	for _, tc := range tests {
 		test := tc
@@ -85,16 +94,45 @@ func TestBackoffPanelsSplitRPCAndNonRPCNames(t *testing.T) {
 				if len(p.Targets) != 1 {
 					tt.Fatalf("panel %q expected 1 target, got %+v", p.Title, p.Targets)
 				}
-				m := matcher.FindStringSubmatch(p.Targets[0].Expr)
-				if m == nil {
-					tt.Fatalf("panel %q has no backoff_name matcher in %s", p.Title, p.Targets[0].Expr)
+				expr := p.Targets[0].Expr
+
+				// Each series restarts from zero when its pod restarts, so increase has to see it before it is summed.
+				for _, c := range test.counters {
+					if n := strings.Count(expr, c+"{"); n == 0 || n != strings.Count(expr, "increase("+c+"{") {
+						tt.Errorf("panel %q does not apply increase to each %s series before summing: %s", p.Title, c, expr)
+					}
 				}
-				// Prometheus anchors label regexps at both ends.
-				re := regexp.MustCompile("^(?s:" + m[2] + ")$")
+
+				m := matcher.FindStringSubmatch(expr)
+				if m == nil {
+					tt.Fatalf("panel %q has no backoff_name matcher in %s", p.Title, expr)
+				}
+				re := anchored(m[2])
 				for _, n := range names {
 					selected := re.MatchString(n.name) == (m[1] == "=~")
-					if want := n.rpc == test.rpc; selected != want {
+					if want := (n.rpc != "") == test.rpc; selected != want {
 						tt.Errorf("panel %q: backoff_name%s%q selects %q = %v, want %v", p.Title, m[1], m[2], n.name, selected, want)
+					}
+				}
+				if !test.rpc {
+					continue
+				}
+
+				l := rpcLabel.FindStringSubmatch(expr)
+				if l == nil {
+					tt.Fatalf("panel %q does not set the rpc label from backoff_name in %s", p.Title, expr)
+				}
+				rpcRe := anchored(l[1])
+				for _, n := range names {
+					if n.rpc == "" {
+						continue
+					}
+					var rpc string
+					if sm := rpcRe.FindStringSubmatch(n.name); sm != nil {
+						rpc = sm[1]
+					}
+					if rpc != n.rpc {
+						tt.Errorf("panel %q: rpc label of %q = %q, want %q", p.Title, n.name, rpc, n.rpc)
 					}
 				}
 			}
