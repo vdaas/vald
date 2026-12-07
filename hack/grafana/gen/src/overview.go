@@ -75,7 +75,7 @@ func addBackoffPanel(builder *dashboard.DashboardBuilder) {
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelNotMatchRegexp("backoff_name", "github.com/.*"),
+				LabelMatchRegexp(backoffNameKey, backoffRPCNameRegexp),
 				"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
 				By([]string{"rpc"})).Range(intervalVariable + ":")).String(),
 		).Format("time_series").LegendFormat("{{rpc}}")).
@@ -93,7 +93,7 @@ func addBackoffPerRPCPanel(builder *dashboard.DashboardBuilder) {
 					Label(namespaceKey, namespaceVariable).
 					LabelMatchRegexp(nameKey, nameVariable).
 					LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-					LabelNotMatchRegexp("backoff_name", "github.com/.*"),
+					LabelMatchRegexp(backoffNameKey, backoffRPCNameRegexp),
 					"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
 					By([]string{"rpc"})).Range(intervalVariable+":")),
 				// grpc_server_method is "/<service>/<method>"; strip the leading "/" into rpc so both sides match one-to-one.
@@ -113,15 +113,12 @@ func addBackoffNonRPCPanel(builder *dashboard.DashboardBuilder) {
 		Title("Backoff Retry Count without RPC (Vald LB Gateway)").
 		Span(widthHalf).Height(heightTall).
 		WithTarget(prometheusQuery(
-			// RPC backoff names are "<service>/<method>/<addr>" and always contain "/".
-			// Non-RPC names (the caller function from the stack trace, whose package path internal/info trims,
-			// a bare address, or "unknown backoff") normally do not.
 			promql.Increase(promql.Subquery(promql.Sum(promql.Vector(backoffRetryCount).
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelMatchRegexp("backoff_name", "[^/]+")).
-				By([]string{"backoff_name"})).Range(intervalVariable + ":")).String(),
+				LabelMatchRegexp(backoffNameKey, backoffNonRPCNameRegexp)).
+				By([]string{backoffNameKey})).Range(intervalVariable + ":")).String(),
 		).Format("time_series").LegendFormat("{{backoff_name}}")).
 		FillOpacity(opacity)
 	builder.WithPanel(panel)

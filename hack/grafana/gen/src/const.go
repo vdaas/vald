@@ -83,12 +83,22 @@ const (
 	resCreatedSec       = "resource_created_at_seconds"
 	backoffRetryCount   = backoff.MetricsName
 	serverCompletedRPCs = grpc.CompletedRPCsMetricsName
+	backoffNameKey      = "backoff_name"
 	podInfo             = "kube_pod_info"
 	appInfo             = version.Name
 	grpcServerMethod    = metric.GRPCMethodKeyName
 	grpcServerStatus    = metric.GRPCStatus
 	serverLatencyBucket = "server_latency_bucket"
 	circuitBreakerState = circuitbreaker.MetricsName
+)
+
+// RPC backoff names are "<service>/<method>/<addr>" and always contain "/".
+// Non-RPC names (the caller function from the stack trace, whose package path internal/info trims,
+// a bare address, or "unknown backoff") normally do not.
+// Prometheus anchors label regexps, so these two select the disjoint sets of non-empty names.
+const (
+	backoffRPCNameRegexp    = ".+/.+"
+	backoffNonRPCNameRegexp = "[^/]+"
 )
 
 type kindStatus struct {
