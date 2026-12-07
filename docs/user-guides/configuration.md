@@ -97,6 +97,44 @@ gateway:
 gRPC server should be enabled because all Vald components use gRPC to communicate with others.
 The API specs are placed in [Vald APIs](../api).
 
+##### Maximum message size
+
+The maximum size of a gRPC message that the server receives or sends is configured by the following fields in `defaults.server_config.servers.grpc.server.grpc`.
+The unit is bytes and both default to `0`.
+
+```yaml
+defaults:
+  server_config:
+    servers:
+      grpc:
+        server:
+          grpc:
+            max_receive_message_size: 0
+            max_send_message_size: 0
+```
+
+The value is applied only when it is greater than `0` or equal to `-1`; otherwise the setting is not applied and the gRPC library default is used (4 MiB for receiving and `math.MaxInt32` for sending in grpc-go).
+Use a positive byte value: `-1` is passed to grpc-go as is, which compares message sizes against it directly, so it does not mean unlimited.
+Like other server settings, they can be overwritten for each component, e.g., `gateway.lb.server_config.servers.grpc.server.grpc.max_receive_message_size`.
+
+The gRPC client side is configured separately by `defaults.grpc.client.call_option`.
+The unit is bytes and both default to `0`, and the value is applied only when it is greater than `1`; otherwise the gRPC library default is used (the same defaults as the server).
+
+```yaml
+defaults:
+  grpc:
+    client:
+      call_option:
+        max_recv_msg_size: 0
+        max_send_msg_size: 0
+```
+
+They can also be overwritten for each client of a component, e.g., `gateway.lb.gateway_config.discoverer.agent_client_options.call_option.max_recv_msg_size`.
+
+`defaults.grpc.client.dial_option.max_msg_size` also sets the client receive limit (default `0`, applied only when it is greater than `1`) as a default call option, so check it as well when the receive limit does not behave as expected.
+
+Since the server and the client are configured by different fields, check both of them when changing the maximum message size.
+
 #### REST server
 
 REST server is optional.
