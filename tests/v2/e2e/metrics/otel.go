@@ -35,23 +35,12 @@ type counterSpec struct {
 	desc string
 }
 
-// quantileSpec describes a latency-like gauge exported as a t-digest quantile in milliseconds.
-type quantileSpec struct {
-	name string
-	desc string
-	q    float64
-}
-
-// quantileGauge is a registered quantileSpec.
-type quantileGauge struct {
-	gauge metric.Float64ObservableGauge
-	q     float64
-}
-
-// extremumSpec describes a gauge exported as an actually recorded extremum of a histogram, in milliseconds.
-// Extrema are read from the histogram instead of the t-digest, whose Quantile(0)/Quantile(1) are centroid means
-// and can differ from the recorded min/max once samples are merged into a centroid.
-type extremumSpec struct {
+// gaugeSpec describes a gauge exported in milliseconds. get returns the value in nanoseconds and whether
+// its source (histogram or t-digest) is present; an absent source is not reported at all.
+// Latency values come from the GlobalSnapshot accessors; queue wait has no accessor, so it is read directly
+// with the same non-finite guard (finiteValue). Extrema are actually recorded histogram min/max, not
+// t-digest Quantile(0)/Quantile(1), which are centroid means and can differ once samples are merged.
+type gaugeSpec struct {
 	get  func(*GlobalSnapshot) (float64, bool)
 	name string
 	desc string
@@ -64,40 +53,54 @@ var (
 		{name: "e2e_total_errors", desc: "Total number of errors", get: func(s *GlobalSnapshot) uint64 { return s.Errors }},
 	}
 
-	latencySpecs = []quantileSpec{
-		{name: "e2e_latency_p50", desc: "Latency P50", q: quantileP50},
-		{name: "e2e_latency_p90", desc: "Latency P90", q: quantileP90},
-		{name: "e2e_latency_p99", desc: "Latency P99", q: quantileP99},
-	}
-
-	queueWaitSpecs = []quantileSpec{
-		{name: "e2e_queue_wait_p50", desc: "Queue Wait P50", q: quantileP50},
-		{name: "e2e_queue_wait_p90", desc: "Queue Wait P90", q: quantileP90},
-		{name: "e2e_queue_wait_p99", desc: "Queue Wait P99", q: quantileP99},
-	}
-
-	// extremumSpecs has no queue wait min entry: e2e_queue_wait_min is deliberately not exported (asserted by TestOTELMetrics_Instruments).
-	extremumSpecs = []extremumSpec{
+	// gaugeSpecs has no queue wait min entry: e2e_queue_wait_min is deliberately not exported (asserted by TestOTELMetrics_Instruments).
+	gaugeSpecs = []gaugeSpec{
+		{name: "e2e_latency_p50", desc: "Latency P50", get: latencyQuantile(quantileP50)},
+		{name: "e2e_latency_p90", desc: "Latency P90", get: latencyQuantile(quantileP90)},
+		{name: "e2e_latency_p99", desc: "Latency P99", get: latencyQuantile(quantileP99)},
 		{name: "e2e_latency_max", desc: "Latency Max", get: func(s *GlobalSnapshot) (float64, bool) {
 			if s.Latencies == nil {
 				return 0, false
 			}
-			return s.Latencies.Max, true
+			return s.LatencyMaxNS(), true
 		}},
 		{name: "e2e_latency_min", desc: "Latency Min", get: func(s *GlobalSnapshot) (float64, bool) {
 			if s.Latencies == nil {
 				return 0, false
 			}
-			return s.Latencies.Min, true
+			return s.LatencyMinNS(), true
 		}},
+		{name: "e2e_queue_wait_p50", desc: "Queue Wait P50", get: queueWaitQuantile(quantileP50)},
+		{name: "e2e_queue_wait_p90", desc: "Queue Wait P90", get: queueWaitQuantile(quantileP90)},
+		{name: "e2e_queue_wait_p99", desc: "Queue Wait P99", get: queueWaitQuantile(quantileP99)},
 		{name: "e2e_queue_wait_max", desc: "Queue Wait Max", get: func(s *GlobalSnapshot) (float64, bool) {
 			if s.QueueWaits == nil {
 				return 0, false
 			}
-			return s.QueueWaits.Max, true
+			v, _ := finiteValue(s.QueueWaits.Max)
+			return v, true
 		}},
 	}
 )
+
+func latencyQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
+	return func(s *GlobalSnapshot) (float64, bool) {
+		if s.LatPercentiles == nil {
+			return 0, false
+		}
+		return s.LatencyQuantileNS(q), true
+	}
+}
+
+func queueWaitQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
+	return func(s *GlobalSnapshot) (float64, bool) {
+		if s.QWPercentiles == nil {
+			return 0, false
+		}
+		v, _ := finiteValue(s.QWPercentiles.Quantile(q))
+		return v, true
+	}
+}
 
 type otelMetrics struct {
 	collector Collector
@@ -118,7 +121,7 @@ func (o *otelMetrics) View() ([]obsmetrics.View, error) {
 }
 
 func (o *otelMetrics) Register(m obsmetrics.Meter) error {
-	observables := make([]metric.Observable, 0, len(counterSpecs)+len(latencySpecs)+len(queueWaitSpecs)+len(extremumSpecs))
+	observables := make([]metric.Observable, 0, len(counterSpecs)+len(gaugeSpecs))
 
 	counters := make([]metric.Int64ObservableCounter, 0, len(counterSpecs))
 	for _, s := range counterSpecs {
@@ -134,8 +137,8 @@ func (o *otelMetrics) Register(m obsmetrics.Meter) error {
 		observables = append(observables, c)
 	}
 
-	extrema := make([]metric.Float64ObservableGauge, 0, len(extremumSpecs))
-	for _, s := range extremumSpecs {
+	gauges := make([]metric.Float64ObservableGauge, 0, len(gaugeSpecs))
+	for _, s := range gaugeSpecs {
 		g, err := m.Float64ObservableGauge(
 			s.name,
 			obsmetrics.WithDescription(s.desc),
@@ -144,36 +147,11 @@ func (o *otelMetrics) Register(m obsmetrics.Meter) error {
 		if err != nil {
 			return err
 		}
-		extrema = append(extrema, g)
+		gauges = append(gauges, g)
 		observables = append(observables, g)
 	}
 
-	register := func(specs []quantileSpec) ([]quantileGauge, error) {
-		gs := make([]quantileGauge, 0, len(specs))
-		for _, s := range specs {
-			g, err := m.Float64ObservableGauge(
-				s.name,
-				obsmetrics.WithDescription(s.desc),
-				obsmetrics.WithUnit(obsmetrics.Milliseconds),
-			)
-			if err != nil {
-				return nil, err
-			}
-			gs = append(gs, quantileGauge{gauge: g, q: s.q})
-			observables = append(observables, g)
-		}
-		return gs, nil
-	}
-	latency, err := register(latencySpecs)
-	if err != nil {
-		return err
-	}
-	queueWait, err := register(queueWaitSpecs)
-	if err != nil {
-		return err
-	}
-
-	_, err = m.RegisterCallback(func(_ context.Context, obs metric.Observer) error {
+	_, err := m.RegisterCallback(func(_ context.Context, obs metric.Observer) error {
 		snap := o.collector.GlobalSnapshot()
 		if snap == nil {
 			return nil
@@ -182,26 +160,15 @@ func (o *otelMetrics) Register(m obsmetrics.Meter) error {
 		for i, s := range counterSpecs {
 			obs.ObserveInt64(counters[i], safeInt64(s.get(snap)))
 		}
-		observeQuantiles(obs, snap.LatPercentiles, latency)
-		observeQuantiles(obs, snap.QWPercentiles, queueWait)
-		for i, s := range extremumSpecs {
+		for i, s := range gaugeSpecs {
 			if v, ok := s.get(snap); ok {
-				obs.ObserveFloat64(extrema[i], nsToMs(finiteOrZero(v)))
+				obs.ObserveFloat64(gauges[i], nsToMs(v))
 			}
 		}
 		return nil
 	}, observables...)
 
 	return err
-}
-
-func observeQuantiles(obs metric.Observer, td TDigest, gs []quantileGauge) {
-	if td == nil {
-		return
-	}
-	for _, g := range gs {
-		obs.ObserveFloat64(g.gauge, nsToMs(td.Quantile(g.q)))
-	}
 }
 
 func safeInt64(v uint64) int64 {

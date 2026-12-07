@@ -49,6 +49,15 @@ func (s *snapshotCollector) GlobalSnapshot() *GlobalSnapshot {
 	return s.snap
 }
 
+// nanDigest is a TDigest whose quantiles are not finite.
+type nanDigest struct {
+	TDigest
+}
+
+func (nanDigest) Quantile(float64) float64 {
+	return math.NaN()
+}
+
 // collectOTEL registers NewOTELMetrics(c) on an SDK meter and returns the collected value per instrument name.
 func collectOTEL(
 	ctx context.Context, t *testing.T, c Collector,
@@ -185,6 +194,88 @@ func TestOTELMetrics_Register(t *testing.T) {
 				otelLatencyMax:   3,
 				otelQueueWaitMax: 3,
 			}},
+		},
+		{
+			name: "a single recorded sample is reported for every latency and queue wait value",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				return newRecordedCollector(ctx, t, 1, 0, 7*time.Millisecond, 3*time.Millisecond)
+			},
+			want: want{vals: map[string]float64{
+				otelLatencyP50:   7,
+				otelLatencyP90:   7,
+				otelLatencyP99:   7,
+				otelLatencyMax:   7,
+				otelLatencyMin:   7,
+				otelQueueWaitP50: 3,
+				otelQueueWaitP90: 3,
+				otelQueueWaitP99: 3,
+				otelQueueWaitMax: 3,
+			}},
+		},
+		{
+			name: "latency quantiles fall back to the histogram mean for a single sample with an empty t-digest",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				td, err := NewTDigest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:          1,
+					LatPercentiles: td,
+					Latencies:      &HistogramSnapshot{Total: 1, Mean: 4e6, Min: 4e6, Max: 4e6},
+				}}
+			},
+			want: want{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelLatencyP50, otelLatencyP90, otelLatencyP99, otelLatencyMax, otelLatencyMin,
+				},
+				vals: map[string]float64{
+					otelLatencyP50: 4,
+					otelLatencyP99: 4,
+					otelLatencyMax: 4,
+					otelLatencyMin: 4,
+				},
+			},
+		},
+		{
+			name: "non-finite t-digest quantiles are reported as zero",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{QWPercentiles: nanDigest{}}}
+			},
+			want: want{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99,
+				},
+				vals: map[string]float64{
+					otelQueueWaitP50: 0,
+					otelQueueWaitP99: 0,
+				},
+			},
+		},
+		{
+			name: "non-finite histogram extrema are reported as zero",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:      1,
+					Latencies:  &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.NaN()},
+					QueueWaits: &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.Inf(-1)},
+				}}
+			},
+			want: want{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelLatencyMax, otelLatencyMin, otelQueueWaitMax,
+				},
+				vals: map[string]float64{
+					otelLatencyMax:   0,
+					otelLatencyMin:   0,
+					otelQueueWaitMax: 0,
+				},
+			},
 		},
 		{
 			name: "empty collector is collected without error and reports zeros",
