@@ -101,11 +101,13 @@ func runE2EStrategy(t test.Node) {
 		if err != nil {
 			t.Fatalf("failed to create observability: %v", err)
 		}
-		if err := obs.PreStart(ctx); err != nil {
+		// ctx is reassigned by newClient below; Stop must use the context observability was started with.
+		obsCtx := ctx
+		if err := obs.PreStart(obsCtx); err != nil {
 			t.Fatalf("failed to start observability: %v", err)
 		}
 		defer func() {
-			if err := obs.Stop(ctx); err != nil {
+			if err := obs.Stop(obsCtx); err != nil {
 				t.Logf("failed to stop observability: %v", err)
 			}
 		}()

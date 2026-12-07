@@ -53,7 +53,8 @@ var (
 		{name: "e2e_total_errors", desc: "Total number of errors", get: func(s *GlobalSnapshot) uint64 { return s.Errors }},
 	}
 
-	// gaugeSpecs has no queue wait min entry: e2e_queue_wait_min is deliberately not exported (asserted by TestOTELMetrics_Instruments).
+	// gaugeSpecs has no queue wait min entry: the metric set of the original proposal (#3474) is kept, and
+	// TestOTELMetrics_Instruments asserts that e2e_queue_wait_min is not exported.
 	gaugeSpecs = []gaugeSpec{
 		{name: "e2e_latency_p50", desc: "Latency P50", get: latencyQuantile(quantileP50)},
 		{name: "e2e_latency_p90", desc: "Latency P90", get: latencyQuantile(quantileP90)},
@@ -116,6 +117,7 @@ func NewOTELMetrics(c Collector) obsmetrics.Metric {
 	}
 }
 
+// View returns no custom views: the gauges and counters use the SDK's default aggregation.
 func (o *otelMetrics) View() ([]obsmetrics.View, error) {
 	return nil, nil
 }
