@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/vdaas/vald/internal/errors"
+	"github.com/vdaas/vald/internal/sync/errgroup"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -318,44 +319,58 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 			},
 		},
 		{
-			name: "non-finite t-digest quantiles are reported as zero",
+			name: "non-finite t-digest quantiles are not reported while the finite histogram max still is",
 			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{QWPercentiles: nanDigest{}}}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:         1,
+					QWPercentiles: nanDigest{},
+					QueueWaits:    &HistogramSnapshot{Total: 1, Max: 2e6},
+				}}
 			},
 			want: otelWant{
-				names: []string{
-					otelTotalRequests, otelTotalErrors,
-					otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99,
-				},
+				names: []string{otelTotalRequests, otelTotalErrors, otelQueueWaitMax},
 				vals: map[string]float64{
-					otelQueueWaitP50: 0,
-					otelQueueWaitP99: 0,
+					otelTotalRequests: 1,
+					otelQueueWaitMax:  2,
 				},
 			},
 		},
 		{
-			name: "non-finite histogram extrema are reported as zero",
+			name: "non-finite histogram extrema are not reported",
 			collector: func(context.Context, *testing.T) Collector {
 				return &snapshotCollector{snap: &GlobalSnapshot{
 					Total:      1,
-					Latencies:  &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.NaN()},
+					Latencies:  &HistogramSnapshot{Total: 1, Mean: math.NaN(), Min: math.Inf(1), Max: math.NaN()},
 					QueueWaits: &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.Inf(-1)},
 				}}
 			},
 			want: otelWant{
-				names: []string{
-					otelTotalRequests, otelTotalErrors,
-					otelLatencyMax, otelLatencyMin, otelQueueWaitMax,
-				},
-				vals: map[string]float64{
-					otelLatencyMax:   0,
-					otelLatencyMin:   0,
-					otelQueueWaitMax: 0,
-				},
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals:  map[string]float64{otelTotalRequests: 1},
 			},
 		},
 		{
-			name: "empty collector is collected without error and reports zeros",
+			name: "histograms without samples are not reported even with finite extrema",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				td, err := NewTDigest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					LatPercentiles: td,
+					QWPercentiles:  td,
+					Latencies:      &HistogramSnapshot{Total: 0, Min: 1e6, Max: 2e6, Mean: 1e6},
+					QueueWaits:     &HistogramSnapshot{Total: 0, Min: 1e6, Max: 2e6},
+				}}
+			},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals:  map[string]float64{otelTotalRequests: 0, otelTotalErrors: 0},
+			},
+		},
+		{
+			name: "empty collector reports zero counters and no gauges, as a zero gauge is indistinguishable from a real 0 ms",
 			collector: func(_ context.Context, t *testing.T) Collector {
 				t.Helper()
 				c, err := NewCollector()
@@ -364,13 +379,13 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 				}
 				return c
 			},
-			want: otelWant{vals: map[string]float64{
-				otelTotalRequests: 0,
-				otelTotalErrors:   0,
-				otelLatencyP50:    0,
-				otelLatencyMax:    0,
-				otelQueueWaitP99:  0,
-			}},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals: map[string]float64{
+					otelTotalRequests: 0,
+					otelTotalErrors:   0,
+				},
+			},
 		},
 		{
 			name: "nil percentiles only report the counters",
@@ -456,5 +471,130 @@ func TestOTELMetrics_Instruments(t *testing.T) {
 
 	if _, ok := ms["e2e_queue_wait_min"]; ok {
 		t.Error("e2e_queue_wait_min must not be exported")
+	}
+}
+
+// otelInt64Sum returns the value of the single data point of the int64 counter name in rm.
+func otelInt64Sum(rm *metricdata.ResourceMetrics, name string) (int64, error) {
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != name {
+				continue
+			}
+			d, ok := m.Data.(metricdata.Sum[int64])
+			if !ok {
+				return 0, errors.Errorf("%s: unexpected data type %T", name, m.Data)
+			}
+			if len(d.DataPoints) != 1 {
+				return 0, errors.Errorf("%s: got %d data points, want 1", name, len(d.DataPoints))
+			}
+			return d.DataPoints[0].Value, nil
+		}
+	}
+	return 0, errors.Errorf("instrument %q is not reported", name)
+}
+
+// TestOTELMetrics_ConcurrentCollect runs under -race: the reader collects continuously while samples are
+// recorded into the shared collector and strategy collectors are merged into it.
+func TestOTELMetrics_ConcurrentCollect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		recordWorkers   int
+		recordsPerWork  int
+		mergeWorkers    int
+		recordsPerMerge int
+	}{
+		{name: "record only", recordWorkers: 4, recordsPerWork: 200},
+		{name: "merge only", mergeWorkers: 4, recordsPerMerge: 200},
+		{name: "record and merge", recordWorkers: 4, recordsPerWork: 200, mergeWorkers: 4, recordsPerMerge: 200},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+
+			global, err := NewCollector()
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader := metric.NewManualReader()
+			mp := metric.NewMeterProvider(metric.WithReader(reader))
+			defer func() {
+				if serr := mp.Shutdown(ctx); serr != nil {
+					t.Errorf("failed to shutdown meter provider: %v", serr)
+				}
+			}()
+			if err = NewOTELMetrics(global).Register(mp.Meter("test")); err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan struct{})
+			collectEG, _ := errgroup.New(ctx)
+			collectEG.Go(func() error {
+				var crm metricdata.ResourceMetrics
+				for {
+					select {
+					case <-done:
+						return nil
+					default:
+					}
+					if cerr := reader.Collect(ctx, &crm); cerr != nil {
+						return cerr
+					}
+				}
+			})
+
+			workEG, _ := errgroup.New(ctx)
+			for range tc.recordWorkers {
+				workEG.Go(func() error {
+					for i := range tc.recordsPerWork {
+						global.Record(ctx, uint64(i), &RequestResult{
+							Latency:   time.Millisecond,
+							QueueWait: time.Microsecond,
+						})
+					}
+					return nil
+				})
+			}
+			for range tc.mergeWorkers {
+				workEG.Go(func() error {
+					src, nerr := NewCollector()
+					if nerr != nil {
+						return nerr
+					}
+					for i := range tc.recordsPerMerge {
+						src.Record(ctx, uint64(i), &RequestResult{
+							Latency:   2 * time.Millisecond,
+							QueueWait: time.Microsecond,
+						})
+					}
+					return src.MergeInto(global)
+				})
+			}
+			werr := workEG.Wait()
+			close(done)
+			if cerr := collectEG.Wait(); cerr != nil {
+				t.Fatalf("concurrent collect failed: %v", cerr)
+			}
+			if werr != nil {
+				t.Fatalf("record/merge failed: %v", werr)
+			}
+
+			var rm metricdata.ResourceMetrics
+			if err = reader.Collect(ctx, &rm); err != nil {
+				t.Fatal(err)
+			}
+			got, err := otelInt64Sum(&rm, otelTotalRequests)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := int64(tc.recordWorkers*tc.recordsPerWork + tc.mergeWorkers*tc.recordsPerMerge)
+			if got != want {
+				t.Errorf("%s after MergeInto: got %d, want %d", otelTotalRequests, got, want)
+			}
+		})
 	}
 }
