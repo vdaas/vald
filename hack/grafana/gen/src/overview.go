@@ -71,13 +71,14 @@ func addBackoffPanel(builder *dashboard.DashboardBuilder) {
 		Title("Backoff Retry Count (Vald LB Gateway)").
 		Span(widthHalf).Height(heightTall).
 		WithTarget(prometheusQuery(
-			promql.Increase(promql.Subquery(promql.Sum(promql.LabelReplace(promql.Vector(backoffRetryCount).
+			promql.Sum(promql.LabelReplace(promql.Increase(promql.Vector(backoffRetryCount).
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp),
-				"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
-				By([]string{"rpc"})).Range(intervalVariable + ":")).String(),
+				LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp).
+				Range(intervalVariable)),
+				"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\""+backoffRPCNameRegexp+"\"")).
+				By([]string{"rpc"}).String(),
 		).Format("time_series").LegendFormat("{{rpc}}")).
 		FillOpacity(opacity)
 	builder.WithPanel(panel)
@@ -89,15 +90,16 @@ func addBackoffPerRPCPanel(builder *dashboard.DashboardBuilder) {
 		Span(widthHalf).Height(heightTall).
 		WithTarget(prometheusQuery(
 			promql.Div(
-				promql.Increase(promql.Subquery(promql.Sum(promql.LabelReplace(promql.Vector(backoffRetryCount).
+				promql.Sum(promql.LabelReplace(promql.Increase(promql.Vector(backoffRetryCount).
 					Label(namespaceKey, namespaceVariable).
 					LabelMatchRegexp(nameKey, nameVariable).
 					LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-					LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp),
-					"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
-					By([]string{"rpc"})).Range(intervalVariable+":")),
+					LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp).
+					Range(intervalVariable)),
+					"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\""+backoffRPCNameRegexp+"\"")).
+					By([]string{"rpc"}),
 				// grpc_server_method is "/<service>/<method>"; strip the leading "/" into rpc so both sides match one-to-one.
-				promql.Sum(promql.LabelReplace(promql.Irate(promql.Vector(serverCompletedRPCs).
+				promql.Sum(promql.LabelReplace(promql.Increase(promql.Vector(serverCompletedRPCs).
 					Label(namespaceKey, namespaceVariable).
 					LabelMatchRegexp(nameKey, nameVariable).
 					LabelMatchRegexp(podKey, "$PodName").
@@ -113,12 +115,13 @@ func addBackoffNonRPCPanel(builder *dashboard.DashboardBuilder) {
 		Title("Backoff Retry Count (Non-RPC) (Vald LB Gateway)").
 		Span(widthHalf).Height(heightTall).
 		WithTarget(prometheusQuery(
-			promql.Increase(promql.Subquery(promql.Sum(promql.Vector(backoffRetryCount).
+			promql.Sum(promql.Increase(promql.Vector(backoffRetryCount).
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelMatchRegexp("backoff_name", backoffNonRPCNameRegexp)).
-				By([]string{"backoff_name"})).Range(intervalVariable + ":")).String(),
+				LabelMatchRegexp("backoff_name", backoffNonRPCNameRegexp).
+				Range(intervalVariable))).
+				By([]string{"backoff_name"}).String(),
 		).Format("time_series").LegendFormat("{{backoff_name}}")).
 		FillOpacity(opacity)
 	builder.WithPanel(panel)

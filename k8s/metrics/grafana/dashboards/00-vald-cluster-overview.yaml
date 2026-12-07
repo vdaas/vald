@@ -486,7 +486,7 @@ data:
           "type": "timeseries",
           "targets": [
             {
-              "expr": "increase((sum by (rpc) (label_replace(backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name!~\"[^/]+\"}, \"rpc\", \"$1\", \"backoff_name\", \"(.*/.*)/.*\")))[$interval:])",
+              "expr": "sum by (rpc) (label_replace(increase(backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name!~\"[^/]+\"}[$interval]), \"rpc\", \"$1\", \"backoff_name\", \"([^/]+/[^/]+)(?:/.*)?\"))",
               "format": "time_series",
               "legendFormat": "{{rpc}}",
               "refId": ""
@@ -513,7 +513,7 @@ data:
           "type": "timeseries",
           "targets": [
             {
-              "expr": "(increase((sum by (rpc) (label_replace(backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name!~\"[^/]+\"}, \"rpc\", \"$1\", \"backoff_name\", \"(.*/.*)/.*\")))[$interval:])) / (sum by (rpc) (label_replace(irate(server_completed_rpcs{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$PodName\"}[$interval]), \"rpc\", \"$1\", \"grpc_server_method\", \"/(.*)\")))",
+              "expr": "(sum by (rpc) (label_replace(increase(backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name!~\"[^/]+\"}[$interval]), \"rpc\", \"$1\", \"backoff_name\", \"([^/]+/[^/]+)(?:/.*)?\"))) / (sum by (rpc) (label_replace(increase(server_completed_rpcs{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$PodName\"}[$interval]), \"rpc\", \"$1\", \"grpc_server_method\", \"/(.*)\")))",
               "format": "time_series",
               "legendFormat": "{{rpc}}",
               "refId": ""
@@ -540,7 +540,7 @@ data:
           "type": "timeseries",
           "targets": [
             {
-              "expr": "increase((sum by (backoff_name) (backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name=~\"[^/]+\"}))[$interval:])",
+              "expr": "sum by (backoff_name) (increase(backoff_retry_count{exported_kubernetes_namespace=\"$Namespace\",kubernetes_name=~\"$ReplicaSet\",target_pod=~\"$ValdGatewayPodName\",backoff_name=~\"[^/]+\"}[$interval]))",
               "format": "time_series",
               "legendFormat": "{{backoff_name}}",
               "refId": ""
