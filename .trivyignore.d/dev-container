@@ -107,7 +107,7 @@ CVE-2026-63209 exp:2026-12-21
 
 # Bundled oapi-codegen embeds kin-openapi releases with unpatched
 # nil-pointer / denial-of-service vulnerabilities.
-# Review and remove after updating oapi-codegen by 2026-12-06.
+# Review and remove after updating oapi-codegen by 2026-12-21.
 CVE-2026-100349 exp:2026-12-21
 CVE-2026-100352 exp:2026-12-21
 CVE-2026-100353 exp:2026-12-21
@@ -116,7 +116,7 @@ CVE-2026-97394 exp:2026-12-21
 
 # Reason: bundled upstream tool binaries (helm, helm-docs, k3d, k9s, kind,
 # kube-linter, minikube, reviewdog, yq) still embed Go < 1.26.10/1.27.3 and
-# minikube embeds go-jose v4.1.4 (rechecked 2026-11-06). Accept these findings
+# minikube embeds go-jose v4.1.4 (rechecked 2026-12-07). Accept these findings
 # only in the development image; remove after the upstream tools are rebuilt.
 CVE-2026-27137 exp:2026-12-21
 CVE-2026-111943 exp:2026-12-21
