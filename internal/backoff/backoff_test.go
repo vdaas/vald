@@ -17,6 +17,7 @@ package backoff
 import (
 	"context"
 	"fmt"
+	"path"
 	"reflect"
 	"testing"
 	"time"
@@ -929,6 +930,69 @@ func Test_isOwnFrame(t *testing.T) {
 			t.Parallel()
 			if got := isOwnFrame(pkgDir(), info.StackTrace{File: tc.file}); got != tc.want {
 				t.Fatalf("isOwnFrame(%q) = %v, want %v", tc.file, got, tc.want)
+			}
+		})
+	}
+}
+
+// Test_pkgDir checks that pkgDir is non-empty and equals the directory of the File of a
+// real frame of this package's non-test sources, taken the way resolveBackoffName takes
+// frames (info.Get().StackTrace) from inside a callback that production code invokes.
+func Test_pkgDir(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		call func(bo *backoff, f func()) error
+		name string
+	}{
+		{
+			name: "frame of Do",
+			call: func(bo *backoff, f func()) error {
+				_, err := bo.Do(context.Background(), func(context.Context) (any, bool, error) {
+					f()
+					return nil, false, nil
+				})
+				return err
+			},
+		},
+		{
+			name: "frame of RetryVoid",
+			call: func(bo *backoff, f func()) error {
+				return bo.RetryVoid(context.Background(), errors.New("first"), func(context.Context) (bool, error) {
+					f()
+					return false, nil
+				})
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bo := New(WithInitialDuration("1ms"), WithBackOffTimeLimit("1s"), WithRetryCount(1)).(*backoff)
+			t.Cleanup(bo.Close)
+
+			dir := pkgDir()
+			if dir == "" {
+				t.Fatal("pkgDir() = \"\", want the directory of this package")
+			}
+			var st []info.StackTrace
+			if err := tc.call(bo, func() { st = info.Get().StackTrace }); err != nil {
+				t.Fatalf("call() error = %v, want nil", err)
+			}
+			var own *info.StackTrace
+			for i := range st {
+				if strings.HasPrefix(st[i].FuncName, "backoff.(*backoff).") && !strings.HasSuffix(st[i].File, "_test.go") {
+					own = &st[i]
+					break
+				}
+			}
+			if own == nil {
+				t.Fatalf("no own non-test frame in the stack trace %v", st)
+			}
+			if got := path.Dir(own.File); got != dir {
+				t.Fatalf("path.Dir(%q) = %q, want pkgDir() = %q", own.File, got, dir)
+			}
+			if !isOwnFrame(dir, *own) {
+				t.Fatalf("isOwnFrame(%q, %q) = false, want true", dir, own.File)
 			}
 		})
 	}
