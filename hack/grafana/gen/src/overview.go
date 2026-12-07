@@ -114,7 +114,8 @@ func addBackoffNonRPCPanel(builder *dashboard.DashboardBuilder) {
 		Span(widthHalf).Height(heightTall).
 		WithTarget(prometheusQuery(
 			// RPC backoff names are "<service>/<method>/<addr>" and always contain "/".
-			// Non-RPC backoff names (caller function from the stack trace, or a bare address) never do.
+			// Non-RPC names (the caller function from the stack trace, whose package path internal/info trims,
+			// a bare address, or "unknown backoff") normally do not.
 			promql.Increase(promql.Subquery(promql.Sum(promql.Vector(backoffRetryCount).
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
