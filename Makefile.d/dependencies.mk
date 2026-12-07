@@ -205,7 +205,7 @@ update/docker:
 update/docker-buildx:
 	$(call fetch-version,$(ROOTDIR)/versions/DOCKER_BUILDX_VERSION,\
 		$(CURL_AUTH) https://api.github.com/repos/docker/buildx/releases/latest \
-		| grep -Po '"tag_name": "\K.*?(?=")')
+		| sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p')
 
 .PHONY: update/helm
 ## update helm version
