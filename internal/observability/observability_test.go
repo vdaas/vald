@@ -13,6 +13,100 @@
 // limitations under the License.
 package observability
 
+import (
+	"context"
+	"testing"
+
+	"github.com/vdaas/vald/internal/errors"
+	"github.com/vdaas/vald/internal/observability/exporter"
+	"github.com/vdaas/vald/internal/observability/metrics"
+)
+
+type fakeExporter struct {
+	startErr error
+	starts   int
+	stops    int
+}
+
+func (f *fakeExporter) Start(context.Context) error {
+	f.starts++
+	return f.startErr
+}
+
+func (f *fakeExporter) Stop(context.Context) error {
+	f.stops++
+	return nil
+}
+
+type fakeMetric struct {
+	registerErr error
+}
+
+func (*fakeMetric) View() ([]metrics.View, error) { return nil, nil }
+
+func (f *fakeMetric) Register(metrics.Meter) error { return f.registerErr }
+
+func TestObservability_PreStartStopsStartedExporters(t *testing.T) {
+	t.Parallel()
+
+	errStart := errors.New("exporter start failure")
+	errRegister := errors.New("metric register failure")
+
+	type want struct {
+		err    error
+		starts []int
+		stops  []int
+	}
+	tests := []struct {
+		name      string
+		exporters []*fakeExporter
+		metrics   []metrics.Metric
+		want      want
+	}{
+		{
+			name:      "success keeps every exporter running",
+			exporters: []*fakeExporter{{}, {}},
+			metrics:   []metrics.Metric{&fakeMetric{}},
+			want:      want{starts: []int{1, 1}, stops: []int{0, 0}},
+		},
+		{
+			name:      "an exporter start failure stops the exporters started before it",
+			exporters: []*fakeExporter{{}, {startErr: errStart}, {}},
+			metrics:   []metrics.Metric{&fakeMetric{}},
+			want:      want{err: errStart, starts: []int{1, 1, 0}, stops: []int{1, 0, 0}},
+		},
+		{
+			name:      "a metric register failure stops every started exporter",
+			exporters: []*fakeExporter{{}, {}},
+			metrics:   []metrics.Metric{&fakeMetric{}, &fakeMetric{registerErr: errRegister}},
+			want:      want{err: errRegister, starts: []int{1, 1}, stops: []int{1, 1}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			exps := make([]exporter.Exporter, 0, len(tc.exporters))
+			for _, e := range tc.exporters {
+				exps = append(exps, e)
+			}
+			o := &observability{exporters: exps, metrics: tc.metrics}
+
+			err := o.PreStart(t.Context())
+			if !errors.Is(err, tc.want.err) {
+				t.Fatalf("PreStart error: got %v, want %v", err, tc.want.err)
+			}
+			for i, e := range tc.exporters {
+				if e.starts != tc.want.starts[i] || e.stops != tc.want.stops[i] {
+					t.Errorf("exporter %d: got starts=%d stops=%d, want starts=%d stops=%d",
+						i, e.starts, e.stops, tc.want.starts[i], tc.want.stops[i])
+				}
+			}
+		})
+	}
+}
+
 // NOT IMPLEMENTED BELOW
 //
 // func TestNewWithConfig(t *testing.T) {
