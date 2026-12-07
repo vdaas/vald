@@ -113,8 +113,9 @@ defaults:
             max_send_message_size: 0
 ```
 
-A value greater than `0` or equal to `-1` is applied. Any other value leaves the gRPC library default (4 MiB for receiving and `math.MaxInt32` for sending in the Go gRPC library).
-Use a positive byte value: `-1` is passed to the Go gRPC library as is, which compares message sizes against it directly, so `-1` does not mean unlimited.
+A value greater than `0` is applied as is, and `-1` means unlimited: the server converts it to `math.MaxInt`, because the Go gRPC library compares message sizes against the limit directly and does not treat a negative value as unlimited.
+`0` leaves the gRPC library default, and so does any other negative value (4 MiB for receiving and `math.MaxInt32` for sending in the Go gRPC library).
+`-1` on the receiving side removes the size guard of the server, and the codec buffer pool then keeps buffers of up to 256 MiB, so prefer a positive value that fits your workload.
 Like other server settings, you can overwrite them for each component, e.g., `gateway.lb.server_config.servers.grpc.server.grpc.max_receive_message_size`.
 
 The client side has separate fields in `defaults.grpc.client.call_option`.
