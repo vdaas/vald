@@ -248,8 +248,7 @@ update/buf:
 update/bun:
 	$(call fetch-version,$(ROOTDIR)/versions/BUN_VERSION,\
 		$(CURL_AUTH) https://api.github.com/repos/oven-sh/bun/releases/latest \
-		| grep -Po '"tag_name": "\K.*?(?=")' \
-		| sed 's/bun-v//g')
+		| sed -n 's/.*"tag_name": "bun-v\([^"]*\)".*/\1/p')
 
 .PHONY: update/busybox
 ## update busybox version
