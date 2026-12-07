@@ -332,6 +332,9 @@ func (d *Data) Bind() (bound *Data, err error) {
 	// Bind Observability.
 	if d.Observability != nil {
 		d.Observability.Bind()
+		if d.Observability.Enabled && d.Observability.OTLP.CollectorEndpoint == "" {
+			return nil, errors.Wrap(errors.ErrInvalidConfig, "observability.enabled requires observability.otlp.collector_endpoint")
+		}
 	}
 	// Bind Dataset.
 	if d.Dataset != nil {
