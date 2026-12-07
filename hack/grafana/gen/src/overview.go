@@ -75,7 +75,7 @@ func addBackoffPanel(builder *dashboard.DashboardBuilder) {
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelNotMatchRegexp("backoff_name", "github.com/.*"),
+				LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp),
 				"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
 				By([]string{"rpc"})).Range(intervalVariable + ":")).String(),
 		).Format("time_series").LegendFormat("{{rpc}}")).
@@ -93,7 +93,7 @@ func addBackoffPerRPCPanel(builder *dashboard.DashboardBuilder) {
 					Label(namespaceKey, namespaceVariable).
 					LabelMatchRegexp(nameKey, nameVariable).
 					LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-					LabelNotMatchRegexp("backoff_name", "github.com/.*"),
+					LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp),
 					"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\"(.*/.*)/.*\"")).
 					By([]string{"rpc"})).Range(intervalVariable+":")),
 				// grpc_server_method is "/<service>/<method>"; strip the leading "/" into rpc so both sides match one-to-one.
@@ -117,7 +117,7 @@ func addBackoffNonRPCPanel(builder *dashboard.DashboardBuilder) {
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelMatchRegexp("backoff_name", "github.com/.*")).
+				LabelMatchRegexp("backoff_name", backoffNonRPCNameRegexp)).
 				By([]string{"backoff_name"})).Range(intervalVariable + ":")).String(),
 		).Format("time_series").LegendFormat("{{backoff_name}}")).
 		FillOpacity(opacity)

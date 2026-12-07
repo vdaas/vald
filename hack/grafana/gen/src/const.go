@@ -91,6 +91,13 @@ const (
 	circuitBreakerState = circuitbreaker.MetricsName
 )
 
+// backoffNonRPCNameRegexp matches the backoff_name of backoffs that are not tied to an RPC.
+// RPC backoff names carry the gRPC method (e.g. "vald.v1.Search/Search/<addr>"), so they contain "/".
+// The others (the caller function name, which internal/info trims to the part after the last "/",
+// or a bare target address) do not. Prometheus anchors label regexps, so =~ selects the non-RPC
+// series and !~ selects the RPC series.
+const backoffNonRPCNameRegexp = "[^/]+"
+
 type kindStatus struct {
 	kind   string
 	status string
