@@ -3934,7 +3934,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
@@ -3980,7 +3980,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
@@ -4028,7 +4028,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
@@ -4076,7 +4076,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
@@ -4118,7 +4118,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
@@ -4160,7 +4160,7 @@ func Test_server_MultiInsert(t *testing.T) {
 							err,
 							&errdetails.RequestInfo{
 								RequestId:   req.Requests[0].Vector.Id,
-								ServingData: errdetails.Serialize(req),
+								ServingData: errdetails.Serialize(req.Requests[0]),
 							},
 							&errdetails.BadRequest{
 								FieldViolations: []*errdetails.BadRequestFieldViolation{
