@@ -115,11 +115,14 @@ defaults:
 
 A value greater than `0` is applied as is, and `-1` means unlimited: the server converts it to `math.MaxInt`, because the Go gRPC library compares message sizes against the limit directly and does not treat a negative value as unlimited.
 `0` leaves the gRPC library default, and so does any other negative value (4 MiB for receiving and `math.MaxInt32` for sending in the Go gRPC library).
-`-1` on the receiving side removes the size guard of the server. `-1` on either side also makes the codec buffer pool keep buffers of up to 256 MiB, so prefer a positive value that fits your workload.
+`-1` on the receiving side removes the size guard of the server.
+The server sizes its codec buffer pool from the larger of the two applied limits, and `InitCodec` caps the pool at 256 MiB (`internal/net/grpc/codec.go`).
+So `-1` on either side, or a value above 256 MiB, lets the pool keep buffers of up to 256 MiB; prefer a positive value that fits your workload.
 Like other server settings, you can overwrite them for each component, e.g., `gateway.lb.server_config.servers.grpc.server.grpc.max_receive_message_size`.
 
 The client side has separate fields in `defaults.grpc.client.call_option`.
-Both are in bytes and default to `0`. A value greater than `1` is applied. Any other value leaves the gRPC library default (the same as the server).
+Both are in bytes and default to `0`. A value greater than `1` is applied.
+The client ignores every other value, including `-1`, and keeps the gRPC library default; unlike the server, it has no unlimited setting. To raise the client limit, set a larger positive value.
 
 ```yaml
 defaults:
@@ -132,7 +135,7 @@ defaults:
 
 You can also overwrite them for each client of a component, e.g., `gateway.lb.gateway_config.discoverer.agent_client_options.call_option.max_recv_msg_size`.
 
-`defaults.grpc.client.dial_option.max_msg_size` also sets the receiving limit of the client through a default call option (default `0`, applied when greater than `1`).
+`defaults.grpc.client.dial_option.max_msg_size` also sets the receiving limit of the client through a default call option (default `0`, applied when greater than `1`, so it ignores `-1` too).
 Check it too if the receiving limit does not behave as expected.
 
 Since the server and the client use different fields, check both when changing the size limit.
