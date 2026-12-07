@@ -86,11 +86,10 @@ func pkgDir() string {
 	return path.Dir(file)
 }
 
-// isOwnFrame reports whether f runs in this package's non-test sources.
+// isOwnFrame reports whether f runs in this package's non-test sources; dir is pkgDir().
 // info.StackTrace trims FuncName to "backoff.(*backoff).Do", so it can not tell
 // this package from other packages named backoff or from its own tests.
-func isOwnFrame(f info.StackTrace) bool {
-	dir := pkgDir()
+func isOwnFrame(dir string, f info.StackTrace) bool {
 	return dir != "" && path.Dir(f.File) == dir && !strings.HasSuffix(f.File, "_test.go")
 }
 
@@ -98,8 +97,9 @@ func resolveBackoffName(ctx context.Context) string {
 	name := FromBackoffName(ctx)
 	if name == "" || name == "Value" || strings.TrimSpace(name) == "" {
 		st := info.Get().StackTrace
+		dir := pkgDir()
 		for _, f := range st {
-			if f.FuncName != "" && !isOwnFrame(f) {
+			if f.FuncName != "" && !isOwnFrame(dir, f) {
 				return f.FuncName
 			}
 		}

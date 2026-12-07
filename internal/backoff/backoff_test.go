@@ -927,7 +927,7 @@ func Test_isOwnFrame(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isOwnFrame(info.StackTrace{File: tc.file}); got != tc.want {
+			if got := isOwnFrame(pkgDir(), info.StackTrace{File: tc.file}); got != tc.want {
 				t.Fatalf("isOwnFrame(%q) = %v, want %v", tc.file, got, tc.want)
 			}
 		})
