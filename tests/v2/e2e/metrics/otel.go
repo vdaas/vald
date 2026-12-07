@@ -19,9 +19,8 @@ import (
 	"math"
 	"time"
 
-	"go.opentelemetry.io/otel/metric"
-
 	obsmetrics "github.com/vdaas/vald/internal/observability/metrics"
+	"go.opentelemetry.io/otel/metric"
 )
 
 const (

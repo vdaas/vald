@@ -2527,6 +2527,8 @@ tests/v2/e2e/metrics/metrics_test.go
 tests/v2/e2e/metrics/noise.go
 tests/v2/e2e/metrics/noise_test.go
 tests/v2/e2e/metrics/option.go
+tests/v2/e2e/metrics/otel.go
+tests/v2/e2e/metrics/otel_test.go
 tests/v2/e2e/metrics/presenter.go
 tests/v2/e2e/metrics/presenter_test.go
 tests/v2/e2e/metrics/recall.go
