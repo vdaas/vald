@@ -166,6 +166,27 @@ func TestOTELMetrics_Register(t *testing.T) {
 			}},
 		},
 		{
+			name: "extrema are the recorded min/max even when the t-digest merges samples into one centroid",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				c, err := NewCollector(
+					WithLatencyTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
+					WithQueueWaitTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Record(ctx, 0, &RequestResult{Latency: time.Millisecond, QueueWait: time.Millisecond})
+				c.Record(ctx, 1, &RequestResult{Latency: 3 * time.Millisecond, QueueWait: 3 * time.Millisecond})
+				return c
+			},
+			want: want{vals: map[string]float64{
+				otelLatencyMin:   1,
+				otelLatencyMax:   3,
+				otelQueueWaitMax: 3,
+			}},
+		},
+		{
 			name: "empty collector is collected without error and reports zeros",
 			collector: func(_ context.Context, t *testing.T) Collector {
 				t.Helper()
@@ -259,7 +280,7 @@ func TestOTELMetrics_Register(t *testing.T) {
 					t.Errorf("instrument %q is not reported", n)
 					continue
 				}
-				if math.Abs(got-w) > eps*math.Max(1, math.Abs(w)) {
+				if math.IsNaN(got) || math.Abs(got-w) > eps*math.Max(1, math.Abs(w)) {
 					t.Errorf("%s: got %v, want %v", n, got, w)
 				}
 			}
