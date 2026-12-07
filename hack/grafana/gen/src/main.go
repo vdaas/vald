@@ -47,6 +47,7 @@ func ValdClusterOverview() *dashboard.DashboardBuilder {
 	addBackoffPanel(builder)
 	addBackoffPerRPCPanel(builder)
 	addCircuitBreakerState(builder)
+	addBackoffNonRPCPanel(builder)
 	addLatencyPanel(builder, "Vald Agent Index: ", "$ReplicaSet", "$PodName", "$ContainerName", ".*Index$", true)
 	repeatOverview(builder)
 	return builder.Time("now-5m", "now")
