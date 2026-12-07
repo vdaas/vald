@@ -124,223 +124,27 @@ func newRecordedCollector(
 	return c
 }
 
-func TestOTELMetrics_Register(t *testing.T) {
-	t.Parallel()
+// otelWant is the expected outcome of registering an OTEL adapter.
+type otelWant struct {
+	vals map[string]float64
+	// names that must be reported; nil means allNames.
+	names []string
+}
 
+type otelCase struct {
+	collector func(context.Context, *testing.T) Collector
+	name      string
+	want      otelWant
+}
+
+// runOTELCases registers the adapter of every case on an SDK meter and compares the collected instruments.
+func runOTELCases(t *testing.T, tests []otelCase) {
+	t.Helper()
 	const eps = 1e-6
 	allNames := []string{
 		otelTotalRequests, otelTotalErrors,
 		otelLatencyP50, otelLatencyP90, otelLatencyP99, otelLatencyMax, otelLatencyMin,
 		otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99, otelQueueWaitMax,
-	}
-
-	type want struct {
-		vals map[string]float64
-		// names that must be reported; nil means allNames.
-		names []string
-	}
-
-	tests := []struct {
-		collector func(context.Context, *testing.T) Collector
-		name      string
-		want      want
-	}{
-		{
-			name: "total requests and errors match the recorded counts",
-			collector: func(ctx context.Context, t *testing.T) Collector {
-				t.Helper()
-				return newRecordedCollector(ctx, t, 10, 3, 5*time.Millisecond, time.Millisecond)
-			},
-			want: want{vals: map[string]float64{
-				otelTotalRequests: 10,
-				otelTotalErrors:   3,
-			}},
-		},
-		{
-			name: "latency and queue wait are converted from nanoseconds to milliseconds",
-			collector: func(ctx context.Context, t *testing.T) Collector {
-				t.Helper()
-				return newRecordedCollector(ctx, t, 5, 0, 50*time.Millisecond, 2*time.Millisecond)
-			},
-			want: want{vals: map[string]float64{
-				otelLatencyP50:   50,
-				otelLatencyP90:   50,
-				otelLatencyP99:   50,
-				otelLatencyMax:   50,
-				otelLatencyMin:   50,
-				otelQueueWaitP50: 2,
-				otelQueueWaitP90: 2,
-				otelQueueWaitP99: 2,
-				otelQueueWaitMax: 2,
-			}},
-		},
-		{
-			name: "extrema are the recorded min/max even when the t-digest merges samples into one centroid",
-			collector: func(ctx context.Context, t *testing.T) Collector {
-				t.Helper()
-				c, err := NewCollector(
-					WithLatencyTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
-					WithQueueWaitTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
-				)
-				if err != nil {
-					t.Fatal(err)
-				}
-				c.Record(ctx, 0, &RequestResult{Latency: time.Millisecond, QueueWait: time.Millisecond})
-				c.Record(ctx, 1, &RequestResult{Latency: 3 * time.Millisecond, QueueWait: 3 * time.Millisecond})
-				return c
-			},
-			want: want{vals: map[string]float64{
-				otelLatencyMin:   1,
-				otelLatencyMax:   3,
-				otelQueueWaitMax: 3,
-			}},
-		},
-		{
-			name: "a single recorded sample is reported for every latency and queue wait value",
-			collector: func(ctx context.Context, t *testing.T) Collector {
-				t.Helper()
-				return newRecordedCollector(ctx, t, 1, 0, 7*time.Millisecond, 3*time.Millisecond)
-			},
-			want: want{vals: map[string]float64{
-				otelLatencyP50:   7,
-				otelLatencyP90:   7,
-				otelLatencyP99:   7,
-				otelLatencyMax:   7,
-				otelLatencyMin:   7,
-				otelQueueWaitP50: 3,
-				otelQueueWaitP90: 3,
-				otelQueueWaitP99: 3,
-				otelQueueWaitMax: 3,
-			}},
-		},
-		{
-			name: "latency quantiles fall back to the histogram mean for a single sample with an empty t-digest",
-			collector: func(_ context.Context, t *testing.T) Collector {
-				t.Helper()
-				td, err := NewTDigest()
-				if err != nil {
-					t.Fatal(err)
-				}
-				return &snapshotCollector{snap: &GlobalSnapshot{
-					Total:          1,
-					LatPercentiles: td,
-					Latencies:      &HistogramSnapshot{Total: 1, Mean: 4e6, Min: 4e6, Max: 4e6},
-				}}
-			},
-			want: want{
-				names: []string{
-					otelTotalRequests, otelTotalErrors,
-					otelLatencyP50, otelLatencyP90, otelLatencyP99, otelLatencyMax, otelLatencyMin,
-				},
-				vals: map[string]float64{
-					otelLatencyP50: 4,
-					otelLatencyP99: 4,
-					otelLatencyMax: 4,
-					otelLatencyMin: 4,
-				},
-			},
-		},
-		{
-			name: "non-finite t-digest quantiles are reported as zero",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{QWPercentiles: nanDigest{}}}
-			},
-			want: want{
-				names: []string{
-					otelTotalRequests, otelTotalErrors,
-					otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99,
-				},
-				vals: map[string]float64{
-					otelQueueWaitP50: 0,
-					otelQueueWaitP99: 0,
-				},
-			},
-		},
-		{
-			name: "non-finite histogram extrema are reported as zero",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{
-					Total:      1,
-					Latencies:  &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.NaN()},
-					QueueWaits: &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.Inf(-1)},
-				}}
-			},
-			want: want{
-				names: []string{
-					otelTotalRequests, otelTotalErrors,
-					otelLatencyMax, otelLatencyMin, otelQueueWaitMax,
-				},
-				vals: map[string]float64{
-					otelLatencyMax:   0,
-					otelLatencyMin:   0,
-					otelQueueWaitMax: 0,
-				},
-			},
-		},
-		{
-			name: "empty collector is collected without error and reports zeros",
-			collector: func(_ context.Context, t *testing.T) Collector {
-				t.Helper()
-				c, err := NewCollector()
-				if err != nil {
-					t.Fatal(err)
-				}
-				return c
-			},
-			want: want{vals: map[string]float64{
-				otelTotalRequests: 0,
-				otelTotalErrors:   0,
-				otelLatencyP50:    0,
-				otelLatencyMax:    0,
-				otelQueueWaitP99:  0,
-			}},
-		},
-		{
-			name: "nil percentiles only report the counters",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{Total: 7, Errors: 2}}
-			},
-			want: want{
-				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
-					otelTotalRequests: 7,
-					otelTotalErrors:   2,
-				},
-			},
-		},
-		{
-			name: "nil snapshot reports nothing",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{}
-			},
-			want: want{names: []string{}},
-		},
-		{
-			name: "uint64 counters above MaxInt64 are clamped to MaxInt64",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{Total: math.MaxUint64, Errors: math.MaxInt64 + 1}}
-			},
-			want: want{
-				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
-					otelTotalRequests: float64(math.MaxInt64),
-					otelTotalErrors:   float64(math.MaxInt64),
-				},
-			},
-		},
-		{
-			name: "uint64 counters at MaxInt64 are preserved",
-			collector: func(context.Context, *testing.T) Collector {
-				return &snapshotCollector{snap: &GlobalSnapshot{Total: math.MaxInt64, Errors: 1}}
-			},
-			want: want{
-				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
-					otelTotalRequests: float64(math.MaxInt64),
-					otelTotalErrors:   1,
-				},
-			},
-		},
 	}
 
 	for _, tc := range tests {
@@ -377,6 +181,220 @@ func TestOTELMetrics_Register(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOTELMetrics_Register(t *testing.T) {
+	t.Parallel()
+
+	tests := []otelCase{
+		{
+			name: "total requests and errors match the recorded counts",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				return newRecordedCollector(ctx, t, 10, 3, 5*time.Millisecond, time.Millisecond)
+			},
+			want: otelWant{vals: map[string]float64{
+				otelTotalRequests: 10,
+				otelTotalErrors:   3,
+			}},
+		},
+		{
+			name: "latency and queue wait are converted from nanoseconds to milliseconds",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				return newRecordedCollector(ctx, t, 5, 0, 50*time.Millisecond, 2*time.Millisecond)
+			},
+			want: otelWant{vals: map[string]float64{
+				otelLatencyP50:   50,
+				otelLatencyP90:   50,
+				otelLatencyP99:   50,
+				otelLatencyMax:   50,
+				otelLatencyMin:   50,
+				otelQueueWaitP50: 2,
+				otelQueueWaitP90: 2,
+				otelQueueWaitP99: 2,
+				otelQueueWaitMax: 2,
+			}},
+		},
+		{
+			name: "extrema are the recorded min/max even when the t-digest merges samples into one centroid",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				c, err := NewCollector(
+					WithLatencyTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
+					WithQueueWaitTDigest(WithTDigestCompression(1), WithTDigestNumShards(1)),
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c.Record(ctx, 0, &RequestResult{Latency: time.Millisecond, QueueWait: time.Millisecond})
+				c.Record(ctx, 1, &RequestResult{Latency: 3 * time.Millisecond, QueueWait: 3 * time.Millisecond})
+				return c
+			},
+			want: otelWant{vals: map[string]float64{
+				otelLatencyMin:   1,
+				otelLatencyMax:   3,
+				otelQueueWaitMax: 3,
+			}},
+		},
+		{
+			name: "a single recorded sample is reported for every latency and queue wait value",
+			collector: func(ctx context.Context, t *testing.T) Collector {
+				t.Helper()
+				return newRecordedCollector(ctx, t, 1, 0, 7*time.Millisecond, 3*time.Millisecond)
+			},
+			want: otelWant{vals: map[string]float64{
+				otelLatencyP50:   7,
+				otelLatencyP90:   7,
+				otelLatencyP99:   7,
+				otelLatencyMax:   7,
+				otelLatencyMin:   7,
+				otelQueueWaitP50: 3,
+				otelQueueWaitP90: 3,
+				otelQueueWaitP99: 3,
+				otelQueueWaitMax: 3,
+			}},
+		},
+		{
+			name: "uint64 counters above MaxInt64 are clamped to MaxInt64",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{Total: math.MaxUint64, Errors: math.MaxInt64 + 1}}
+			},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals: map[string]float64{
+					otelTotalRequests: float64(math.MaxInt64),
+					otelTotalErrors:   float64(math.MaxInt64),
+				},
+			},
+		},
+		{
+			name: "uint64 counters at MaxInt64 are preserved",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{Total: math.MaxInt64, Errors: 1}}
+			},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals: map[string]float64{
+					otelTotalRequests: float64(math.MaxInt64),
+					otelTotalErrors:   1,
+				},
+			},
+		},
+	}
+
+	runOTELCases(t, tests)
+}
+
+func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	tests := []otelCase{
+		{
+			name: "latency quantiles fall back to the histogram mean for a single sample with an empty t-digest",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				td, err := NewTDigest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:          1,
+					LatPercentiles: td,
+					Latencies:      &HistogramSnapshot{Total: 1, Mean: 4e6, Min: 4e6, Max: 4e6},
+				}}
+			},
+			want: otelWant{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelLatencyP50, otelLatencyP90, otelLatencyP99, otelLatencyMax, otelLatencyMin,
+				},
+				vals: map[string]float64{
+					otelLatencyP50: 4,
+					otelLatencyP99: 4,
+					otelLatencyMax: 4,
+					otelLatencyMin: 4,
+				},
+			},
+		},
+		{
+			name: "non-finite t-digest quantiles are reported as zero",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{QWPercentiles: nanDigest{}}}
+			},
+			want: otelWant{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99,
+				},
+				vals: map[string]float64{
+					otelQueueWaitP50: 0,
+					otelQueueWaitP99: 0,
+				},
+			},
+		},
+		{
+			name: "non-finite histogram extrema are reported as zero",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:      1,
+					Latencies:  &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.NaN()},
+					QueueWaits: &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.Inf(-1)},
+				}}
+			},
+			want: otelWant{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelLatencyMax, otelLatencyMin, otelQueueWaitMax,
+				},
+				vals: map[string]float64{
+					otelLatencyMax:   0,
+					otelLatencyMin:   0,
+					otelQueueWaitMax: 0,
+				},
+			},
+		},
+		{
+			name: "empty collector is collected without error and reports zeros",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				c, err := NewCollector()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			},
+			want: otelWant{vals: map[string]float64{
+				otelTotalRequests: 0,
+				otelTotalErrors:   0,
+				otelLatencyP50:    0,
+				otelLatencyMax:    0,
+				otelQueueWaitP99:  0,
+			}},
+		},
+		{
+			name: "nil percentiles only report the counters",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{snap: &GlobalSnapshot{Total: 7, Errors: 2}}
+			},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors},
+				vals: map[string]float64{
+					otelTotalRequests: 7,
+					otelTotalErrors:   2,
+				},
+			},
+		},
+		{
+			name: "nil snapshot reports nothing",
+			collector: func(context.Context, *testing.T) Collector {
+				return &snapshotCollector{}
+			},
+			want: otelWant{names: []string{}},
+		},
+	}
+
+	runOTELCases(t, tests)
 }
 
 func TestOTELMetrics_Instruments(t *testing.T) {
