@@ -25,6 +25,13 @@ import (
 	"github.com/vdaas/vald/internal/test"
 )
 
+const (
+	testReqID1 = "req-1"
+	testReqID2 = "req-2"
+	testReqID3 = "req-3"
+	testReqID4 = "req-4"
+)
+
 func TestNewExemplar(t *testing.T) {
 	if err := test.Run(t.Context(), t, func(t *testing.T, opts []ExemplarOption) (Exemplar, error) {
 		t.Helper()
@@ -101,10 +108,10 @@ func TestExemplar_Offer(t *testing.T) {
 				// Use 1 shard to ensure deterministic "Top K" behavior when counts match capacity exactly
 				opts: []ExemplarOption{WithExemplarCapacity(3), WithExemplarNumShards(1)},
 				offers: []offer{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-3", latency: 50 * time.Millisecond},
-					{id: "req-4", latency: 300 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID3, latency: 50 * time.Millisecond},
+					{id: testReqID4, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
@@ -113,7 +120,7 @@ func TestExemplar_Offer(t *testing.T) {
 				if len(snap) != 3 {
 					return errors.Errorf("expected snapshot length 3, got %d", len(snap))
 				}
-				expectedIDs := []string{"req-4", "req-2", "req-1"}
+				expectedIDs := []string{testReqID4, testReqID2, testReqID1}
 				for i, id := range expectedIDs {
 					if snap[i].RequestID != id {
 						return errors.Errorf("expected snapshot[%d] ID %s, got %s", i, id, snap[i].RequestID)
@@ -127,10 +134,10 @@ func TestExemplar_Offer(t *testing.T) {
 			Args: args{
 				opts: []ExemplarOption{WithExemplarCapacity(3)},
 				offers: []offer{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-3", latency: 100 * time.Millisecond},
-					{id: "req-4", latency: 300 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID3, latency: 100 * time.Millisecond},
+					{id: testReqID4, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
@@ -159,9 +166,9 @@ func TestExemplar_Offer(t *testing.T) {
 			Args: args{
 				opts: []ExemplarOption{WithExemplarCapacity(3), WithExemplarNumShards(1)},
 				offers: []offer{
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-3", latency: 300 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID3, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
@@ -169,7 +176,7 @@ func TestExemplar_Offer(t *testing.T) {
 				if len(snap) != 3 {
 					return errors.Errorf("expected snapshot length 3, got %d", len(snap))
 				}
-				expectedIDs := []string{"req-3", "req-2", "req-1"}
+				expectedIDs := []string{testReqID3, testReqID2, testReqID1}
 				for i, id := range expectedIDs {
 					if snap[i].RequestID != id {
 						return errors.Errorf("expected snapshot[%d] ID %s, got %s", i, id, snap[i].RequestID)
@@ -208,8 +215,8 @@ func TestExemplar_Reset(t *testing.T) {
 					id      string
 					latency time.Duration
 				}{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
@@ -252,8 +259,8 @@ func TestExemplar_Clone(t *testing.T) {
 					id      string
 					latency time.Duration
 				}{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
@@ -268,10 +275,10 @@ func TestExemplar_Clone(t *testing.T) {
 				hasReq1 := false
 				hasReq2 := false
 				for _, item := range snap {
-					if item.RequestID == "req-1" {
+					if item.RequestID == testReqID1 {
 						hasReq1 = true
 					}
-					if item.RequestID == "req-2" {
+					if item.RequestID == testReqID2 {
 						hasReq2 = true
 					}
 				}
