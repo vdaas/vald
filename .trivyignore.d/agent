@@ -20,7 +20,8 @@
 CVE-2026-14456 exp:2026-11-24
 
 # Reason: the gcr.io/distroless/cc-debian12 runtime base still ships libssl3
-# 3.0.20-1~deb12u2 (Debian fixed it in 3.0.22-1~deb12u2, rechecked 2026-11-06).
+# 3.0.20-1~deb12u2 (Debian fixed it in 3.0.22-1~deb12u2, rechecked 2026-12-07:
+# the latest nonroot digest is still the pinned sha256:9dac0a79...).
 # Distroless has no package manager, so the agent image cannot upgrade it;
 # remove this exception when the distroless base is rebuilt.
-CVE-2026-84782 exp:2026-12-06
+CVE-2026-84782 exp:2026-12-21
