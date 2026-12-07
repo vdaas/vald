@@ -20,10 +20,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vdaas/vald/internal/errors"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-
-	"github.com/vdaas/vald/internal/errors"
 )
 
 const (
@@ -51,7 +50,9 @@ func (s *snapshotCollector) GlobalSnapshot() *GlobalSnapshot {
 }
 
 // collectOTEL registers NewOTELMetrics(c) on an SDK meter and returns the collected value per instrument name.
-func collectOTEL(ctx context.Context, t *testing.T, c Collector) (map[string]float64, map[string]metricdata.Metrics, error) {
+func collectOTEL(
+	ctx context.Context, t *testing.T, c Collector,
+) (map[string]float64, map[string]metricdata.Metrics, error) {
 	t.Helper()
 	reader := metric.NewManualReader()
 	mp := metric.NewMeterProvider(metric.WithReader(reader))
@@ -93,7 +94,9 @@ func collectOTEL(ctx context.Context, t *testing.T, c Collector) (map[string]flo
 	return vals, ms, nil
 }
 
-func newRecordedCollector(ctx context.Context, t *testing.T, total, errs int, latency, queueWait time.Duration) Collector {
+func newRecordedCollector(
+	ctx context.Context, t *testing.T, total, errs int, latency, queueWait time.Duration,
+) Collector {
 	t.Helper()
 	c, err := NewCollector()
 	if err != nil {
