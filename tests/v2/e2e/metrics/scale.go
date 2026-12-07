@@ -109,7 +109,7 @@ func (s *scale) Reset() {
 func (s *scale) getSlot(idx uint64) Slot {
 	// idx/s.width gives the window index.
 	// Since capacity is always power of 2 (enforced in newScale), we use bitwise AND.
-	return s.slots[int((idx/s.width)&(s.capacity-1))]
+	return s.slots[(idx/s.width)&(s.capacity-1)]
 }
 
 // Record adds a request result to the appropriate slot in the scale.

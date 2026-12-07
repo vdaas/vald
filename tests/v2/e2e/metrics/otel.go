@@ -23,10 +23,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-const (
-	quantileP50 = 0.5
-	quantileP90 = 0.9
-)
+// quantileP90 is defined in metrics.go together with the other percentile constants.
+const quantileP50 = 0.5
 
 // counterSpec describes a cumulative counter exported from GlobalSnapshot.
 type counterSpec struct {

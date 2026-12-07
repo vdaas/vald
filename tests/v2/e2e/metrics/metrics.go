@@ -38,6 +38,9 @@ const (
 	MaxGRPCCodes = 20
 
 	percentMultiplier = 100
+	quantileP01       = 0.01
+	quantileP05       = 0.05
+	quantileP90       = 0.90
 	quantileP99       = 0.99
 )
 

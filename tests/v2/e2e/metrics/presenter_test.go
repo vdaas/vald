@@ -73,7 +73,7 @@ func TestSnapshotPresenter(t *testing.T) {
 				codes.Aborted: 10,
 			},
 			Exemplars: []*ExemplarItem{
-				{Latency: 10 * time.Millisecond, RequestID: "req-1"},
+				{Latency: 10 * time.Millisecond, RequestID: testReqID1},
 			},
 		}
 		return snap

@@ -198,10 +198,10 @@ func (t *shardedTDigest) Quantile(q float64) float64 {
 }
 
 // CDF returns the estimated cumulative distribution function value for the given value.
-func (t *shardedTDigest) CDF(value, min, max float64) float64 {
+func (t *shardedTDigest) CDF(value, minVal, maxVal float64) float64 {
 	merged := t.mergeAllShards()
 	defer releasePooledTDigest(merged)
-	return merged.CDF(value, min, max)
+	return merged.CDF(value, minVal, maxVal)
 }
 
 // ForEachCentroid iterates over all centroids in the t-digest.
