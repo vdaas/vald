@@ -34,10 +34,13 @@ type counterSpec struct {
 }
 
 // gaugeSpec describes a gauge exported in milliseconds. get returns the value in nanoseconds and whether
-// its source (histogram or t-digest) is present; an absent source is not reported at all.
-// Latency values come from the GlobalSnapshot accessors; queue wait has no accessor, so it is read directly
-// with the same non-finite guard (finiteValue). Extrema are actually recorded histogram min/max, not
-// t-digest Quantile(0)/Quantile(1), which are centroid means and can differ once samples are merged.
+// it is available. A gauge is absent (ok == false) when its source has no samples yet (histogram Total == 0,
+// e.g. before the first MergeInto) or the value is not finite: a reported 0 would be indistinguishable
+// from a real 0 ms measurement.
+// Latency values come from the GlobalSnapshot accessors, which implement exactly this rule; queue wait has
+// no accessor, so it applies the same rule directly (queueWaitSampled, finiteValue). Extrema are actually
+// recorded histogram min/max, not t-digest Quantile(0)/Quantile(1), which are centroid means and can differ
+// once samples are merged.
 type gaugeSpec struct {
 	get  func(*GlobalSnapshot) (float64, bool)
 	name string
@@ -57,47 +60,37 @@ var (
 		{name: "e2e_latency_p50", desc: "Latency P50", get: latencyQuantile(quantileP50)},
 		{name: "e2e_latency_p90", desc: "Latency P90", get: latencyQuantile(quantileP90)},
 		{name: "e2e_latency_p99", desc: "Latency P99", get: latencyQuantile(quantileP99)},
-		{name: "e2e_latency_max", desc: "Latency Max", get: func(s *GlobalSnapshot) (float64, bool) {
-			if s.Latencies == nil {
-				return 0, false
-			}
-			return s.LatencyMaxNS(), true
-		}},
-		{name: "e2e_latency_min", desc: "Latency Min", get: func(s *GlobalSnapshot) (float64, bool) {
-			if s.Latencies == nil {
-				return 0, false
-			}
-			return s.LatencyMinNS(), true
-		}},
+		{name: "e2e_latency_max", desc: "Latency Max", get: (*GlobalSnapshot).latencyMaxNS},
+		{name: "e2e_latency_min", desc: "Latency Min", get: (*GlobalSnapshot).latencyMinNS},
 		{name: "e2e_queue_wait_p50", desc: "Queue Wait P50", get: queueWaitQuantile(quantileP50)},
 		{name: "e2e_queue_wait_p90", desc: "Queue Wait P90", get: queueWaitQuantile(quantileP90)},
 		{name: "e2e_queue_wait_p99", desc: "Queue Wait P99", get: queueWaitQuantile(quantileP99)},
 		{name: "e2e_queue_wait_max", desc: "Queue Wait Max", get: func(s *GlobalSnapshot) (float64, bool) {
-			if s.QueueWaits == nil {
+			if !queueWaitSampled(s) {
 				return 0, false
 			}
-			v, _ := finiteValue(s.QueueWaits.Max)
-			return v, true
+			return finiteValue(s.QueueWaits.Max)
 		}},
 	}
 )
 
 func latencyQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
 	return func(s *GlobalSnapshot) (float64, bool) {
-		if s.LatPercentiles == nil {
-			return 0, false
-		}
-		return s.LatencyQuantileNS(q), true
+		return s.latencyQuantileNS(q)
 	}
+}
+
+// queueWaitSampled reports whether the queue wait histogram has recorded at least one sample.
+func queueWaitSampled(s *GlobalSnapshot) bool {
+	return s != nil && s.QueueWaits != nil && s.QueueWaits.Total > 0
 }
 
 func queueWaitQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
 	return func(s *GlobalSnapshot) (float64, bool) {
-		if s.QWPercentiles == nil {
+		if !queueWaitSampled(s) || s.QWPercentiles == nil {
 			return 0, false
 		}
-		v, _ := finiteValue(s.QWPercentiles.Quantile(q))
-		return v, true
+		return finiteValue(s.QWPercentiles.Quantile(q))
 	}
 }
 
