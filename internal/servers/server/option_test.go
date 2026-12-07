@@ -1535,6 +1535,56 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 
 // TestWithGRPCMaxMessageSizeEffective verifies against a real grpc-go server that -1 lets messages through
 // instead of rejecting every message, and that a positive limit is still enforced.
+func TestWithGRPCMaxMessageSize_mixed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts []Option
+		want int
+	}{
+		{
+			name: "send -1 then a positive receive size keeps unlimited",
+			opts: []Option{WithGRPCMaxSendMessageSize(-1), WithGRPCMaxReceiveMessageSize(1024)},
+			want: math.MaxInt,
+		},
+		{
+			name: "receive -1 then a positive send size keeps unlimited",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(-1), WithGRPCMaxSendMessageSize(1024)},
+			want: math.MaxInt,
+		},
+		{
+			name: "a positive size then -1 becomes unlimited",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(1024), WithGRPCMaxSendMessageSize(-1)},
+			want: math.MaxInt,
+		},
+		{
+			name: "positive sizes record the larger one",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(1024), WithGRPCMaxSendMessageSize(4096)},
+			want: 4096,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := new(server)
+			for _, opt := range tt.opts {
+				if err := opt(got); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			}
+			if len(got.grpc.opts) != len(tt.opts) {
+				t.Errorf("applied %d gRPC options, want %d", len(got.grpc.opts), len(tt.opts))
+			}
+			if got.grpc.maxMsgSize != tt.want {
+				t.Errorf("maxMsgSize = %d, want %d", got.grpc.maxMsgSize, tt.want)
+			}
+		})
+	}
+}
+
 func TestWithGRPCMaxMessageSizeEffective(t *testing.T) {
 	t.Parallel()
 	const svc = "max-message-size-test-service"
