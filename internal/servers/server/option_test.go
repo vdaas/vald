@@ -1533,8 +1533,7 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 	}
 }
 
-// TestWithGRPCMaxMessageSizeEffective verifies against a real grpc-go server that -1 lets messages through
-// instead of rejecting every message, and that a positive limit is still enforced.
+// TestWithGRPCMaxMessageSize_mixed verifies that the larger applied size wins when -1 and positive sizes are mixed.
 func TestWithGRPCMaxMessageSize_mixed(t *testing.T) {
 	t.Parallel()
 
@@ -1585,6 +1584,8 @@ func TestWithGRPCMaxMessageSize_mixed(t *testing.T) {
 	}
 }
 
+// TestWithGRPCMaxMessageSizeEffective verifies against a real grpc-go server that -1 lets messages through
+// instead of rejecting every message, and that a positive limit is still enforced.
 func TestWithGRPCMaxMessageSizeEffective(t *testing.T) {
 	t.Parallel()
 	const svc = "max-message-size-test-service"
