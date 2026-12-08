@@ -45,18 +45,19 @@ CVE-2026-56859 exp:2026-12-24
 CVE-2026-56860 exp:2026-12-24
 CVE-2026-56862 exp:2026-12-24
 
-# Reason: upstream moby/buildkit:master still ships buildkit-runc with
-# golang.org/x/net v0.55.0 and CNI plugins built with Go 1.25.7 (still reported by the
-# 2026-12-07 CI scan). Vald only re-tags this image as a CI build tool; remove these
-# exceptions when upstream rebuilds with x/net >= v0.60.0 and Go >= 1.26.10
-# or 1.27.3.
+# Reason: moby/buildkit:v0.35.1 (the image pinned by digest in dockers/buildkit/Dockerfile)
+# still ships buildkit-runc with golang.org/x/net v0.55.0 and CNI plugins built with
+# Go 1.25.7 (still reported by the 2026-12-07 CI scan). Vald only re-tags this
+# image as a CI build tool; remove these exceptions when upstream rebuilds with
+# x/net >= v0.60.0 and Go >= 1.26.10 or 1.27.3.
 CVE-2026-78667 exp:2026-12-21
 CVE-2026-78669 exp:2026-12-21
 CVE-2026-97031 exp:2026-12-21
 CVE-2026-111943 exp:2026-12-21
 
 # Reason: CVE-2026-78661 (golang.org/x/net/html DoS, fixed in v0.62.0) was
-# first reported by the 2026-11-06 CI scan; upstream buildkit-runc still embeds x/net v0.55.0.
+# first reported by the 2026-11-06 CI scan; buildkit-runc in moby/buildkit:v0.35.1
+# still embeds x/net v0.55.0.
 # Remove when upstream rebuilds with x/net >= v0.62.0.
 CVE-2026-78661 exp:2026-12-21
 
