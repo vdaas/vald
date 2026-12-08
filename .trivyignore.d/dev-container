@@ -101,18 +101,19 @@ CVE-2026-97031 exp:2026-12-21
 # containerd, or kin-openapi releases.
 # Temporarily accept these findings only in the development image;
 # remove after upstream tool rebuilds and review by 2026-12-21.
+# CVE-2026-95837 was not reported by the 2026-12-07 CI scan, so it is not renewed.
 CVE-2026-56851 exp:2026-12-21
-CVE-2026-95837 exp:2026-12-21
+CVE-2026-95837 exp:2026-12-06
 CVE-2026-63209 exp:2026-12-21
 
 # Bundled oapi-codegen embeds kin-openapi releases with unpatched
 # nil-pointer / denial-of-service vulnerabilities.
-# Review and remove after updating oapi-codegen by 2026-12-21.
-CVE-2026-100349 exp:2026-12-21
-CVE-2026-100352 exp:2026-12-21
-CVE-2026-100353 exp:2026-12-21
-CVE-2026-100354 exp:2026-12-21
-CVE-2026-97394 exp:2026-12-21
+# Review and remove after updating oapi-codegen by 2026-12-06.
+CVE-2026-100349 exp:2026-12-06
+CVE-2026-100352 exp:2026-12-06
+CVE-2026-100353 exp:2026-12-06
+CVE-2026-100354 exp:2026-12-06
+CVE-2026-97394 exp:2026-12-06
 
 # Reason: bundled upstream tool binaries (helm, helm-docs, k3d, k9s, kind,
 # kube-linter, minikube, reviewdog, yq) still embed Go < 1.26.10/1.27.3 and
