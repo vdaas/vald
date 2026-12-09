@@ -547,6 +547,7 @@ endef
 # $6: Subdir (optional)
 # $7: Make target (optional)
 # $8: Extra install options (optional)
+# $9: Pre-configure command (optional)
 define cmake-install
 	@$(call green, "Installing $2...")
 	$(SUDO) mkdir -p $(BINDIR) $(LIB_PATH) $(INCLUDE_PATH)
@@ -567,6 +568,7 @@ define cmake-install
 			tar -xf $(TEMP_DIR)/$2-archive -C $(TEMP_DIR)/$2 --strip-components 1; \
 		fi; \
 	fi
+	$(if $(strip $9),$9)
 	cd $(TEMP_DIR)/$2 && \
 	cmake \
 	-G Ninja \

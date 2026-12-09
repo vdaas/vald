@@ -85,25 +85,26 @@ CVE-2026-84304 exp:2026-12-29
 # Reason: bundled CI tool binaries (k9s, k3d, kube-linter, helm, minikube
 # and telepresence) embed vulnerable gRPC-Go or oras-go releases. These
 # exceptions apply only to dev-container; review after updating the tools.
-CVE-2026-84445 exp:2026-12-06
-CVE-2026-85731 exp:2026-12-06
+CVE-2026-84445 exp:2026-12-21
+CVE-2026-85731 exp:2026-12-21
 
 # Bundled upstream development tools (including Docker, Helm, kubectl,
 # buf, k9s and stern) still embed Go < 1.26.9 or x/net < v0.60.0.
 # Temporarily accept these DoS findings only in the development image;
-# remove after upstream tool rebuilds and review by 2026-12-06.
-CVE-2026-78667 exp:2026-12-06
-CVE-2026-78669 exp:2026-12-06
-CVE-2026-97031 exp:2026-12-06
+# remove after upstream tool rebuilds and review by 2026-12-21.
+CVE-2026-78667 exp:2026-12-21
+CVE-2026-78669 exp:2026-12-21
+CVE-2026-97031 exp:2026-12-21
 
 # Bundled upstream development and CLI tools (including k9s, oapi-codegen,
 # helm-docs, pinact, ghalint, etc.) still embed vulnerable golang.org/x/text,
 # containerd, or kin-openapi releases.
 # Temporarily accept these findings only in the development image;
-# remove after upstream tool rebuilds and review by 2026-12-06.
-CVE-2026-56851 exp:2026-12-06
+# remove after upstream tool rebuilds and review by 2026-12-21.
+# CVE-2026-95837 was not reported by the 2026-12-07 CI scan, so it is not renewed.
+CVE-2026-56851 exp:2026-12-21
 CVE-2026-95837 exp:2026-12-06
-CVE-2026-63209 exp:2026-12-06
+CVE-2026-63209 exp:2026-12-21
 
 # Bundled oapi-codegen embeds kin-openapi releases with unpatched
 # nil-pointer / denial-of-service vulnerabilities.
@@ -116,20 +117,25 @@ CVE-2026-97394 exp:2026-12-06
 
 # Reason: bundled upstream tool binaries (helm, helm-docs, k3d, k9s, kind,
 # kube-linter, minikube, reviewdog, yq) still embed Go < 1.26.10/1.27.3 and
-# minikube embeds go-jose v4.1.4 (rechecked 2026-11-06). Accept these findings
+# minikube embeds go-jose v4.1.4 (rechecked 2026-12-07). Accept these findings
 # only in the development image; remove after the upstream tools are rebuilt.
-CVE-2026-27137 exp:2026-12-06
-CVE-2026-111943 exp:2026-12-06
-CVE-2026-116587 exp:2026-12-06
+CVE-2026-27137 exp:2026-12-21
+CVE-2026-111943 exp:2026-12-21
+CVE-2026-116587 exp:2026-12-21
 
 # Reason: CVE-2026-78661 (golang.org/x/net/html DoS, fixed in v0.62.0) was
 # first reported by the 2026-11-06 CI scan; bundled upstream tools (buf, helm, k3d, k9s, kubectl,
 # kube-linter, minikube, stern, telepresence) still embed x/net < v0.62.0.
 # Accept only in the development image; remove after upstream rebuilds.
-CVE-2026-78661 exp:2026-12-07
+CVE-2026-78661 exp:2026-12-21
 
 # Reason: bundled upstream k9s (v0.51.0, latest release) embeds
 # github.com/containerd/containerd/v2 v2.2.4 (fixed in 2.2.10, 2.3.7, 2.4.2).
 # Accept this DoS finding only in the development image; remove after
 # upstream k9s releases a build with a patched containerd/v2.
 CVE-2026-95839 exp:2026-12-24
+
+# Reason: helm-docs v1.15.1 is the latest upstream release and bundles an
+# affected gomarkdown/markdown version. Accept this DoS finding only in the
+# development image and remove the exception after a patched tool release.
+CVE-2026-102941 exp:2026-12-11
