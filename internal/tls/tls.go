@@ -150,9 +150,6 @@ func newCredential(opts ...Option) (*credentials, error) {
 	if c.cfg.MinVersion == 0 {
 		c.cfg.MinVersion = tls.VersionTLS12
 	}
-	if c.cfg.CurvePreferences == nil {
-		c.cfg.CurvePreferences = defaultCurvePreferences
-	}
 	if c.cfg.NextProtos == nil {
 		c.cfg.NextProtos = defaultNextProtos
 	}
