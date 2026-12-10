@@ -53,17 +53,23 @@ func TestBackoffPanelQueries(t *testing.T) {
 
 	// backoff_name values as internal/backoff records them: RPC backoffs carry the gRPC method, with or
 	// without the target address, the others the caller function trimmed by internal/info, a bare target
-	// address or the fallback.
+	// address or the fallback. An empty name (Prometheus matches a missing label as empty) and malformed
+	// names belong to neither, as the RPC panels would show them without an rpc label.
 	names := []struct {
-		name string
-		rpc  string // the "<service>/<method>" of an RPC backoff; empty for the others
+		name   string
+		rpc    string // the "<service>/<method>" of an RPC backoff; empty for the others
+		nonRPC bool   // whether the backoff is not tied to an RPC
 	}{
 		{name: "vald.v1.Search/Search/10.0.0.1:8081", rpc: "vald.v1.Search/Search"},
 		{name: "vald.v1.Insert/Insert", rpc: "vald.v1.Insert/Insert"},
 		{name: "discoverer.v1.Discoverer/Nodes", rpc: "discoverer.v1.Discoverer/Nodes"},
-		{name: "backoff.resolveBackoffName"},
-		{name: "10.0.0.1:8081"},
-		{name: "unknown backoff"},
+		{name: "backoff.resolveBackoffName", nonRPC: true},
+		{name: "10.0.0.1:8081", nonRPC: true},
+		{name: "unknown backoff", nonRPC: true},
+		{name: ""},
+		{name: "vald.v1.Search/"},
+		{name: "vald.v1.Search//10.0.0.1:8081"},
+		{name: "/vald.v1.Search/Search"},
 	}
 	matcher := regexp.MustCompile(`backoff_name(=~|!~)"([^"]*)"`)
 	rpcLabel := regexp.MustCompile(`"rpc", "\$1", "backoff_name", "([^"]*)"`)
@@ -110,7 +116,11 @@ func TestBackoffPanelQueries(t *testing.T) {
 				re := anchored(m[2])
 				for _, n := range names {
 					selected := re.MatchString(n.name) == (m[1] == "=~")
-					if want := (n.rpc != "") == test.rpc; selected != want {
+					want := n.nonRPC
+					if test.rpc {
+						want = n.rpc != ""
+					}
+					if selected != want {
 						tt.Errorf("panel %q: backoff_name%s%q selects %q = %v, want %v", p.Title, m[1], m[2], n.name, selected, want)
 					}
 				}

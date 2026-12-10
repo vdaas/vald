@@ -75,7 +75,7 @@ func addBackoffPanel(builder *dashboard.DashboardBuilder) {
 				Label(namespaceKey, namespaceVariable).
 				LabelMatchRegexp(nameKey, nameVariable).
 				LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-				LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp).
+				LabelMatchRegexp("backoff_name", backoffRPCNameRegexp).
 				Range(intervalVariable)),
 				"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\""+backoffRPCNameRegexp+"\"")).
 				By([]string{"rpc"}).String(),
@@ -94,7 +94,7 @@ func addBackoffPerRPCPanel(builder *dashboard.DashboardBuilder) {
 					Label(namespaceKey, namespaceVariable).
 					LabelMatchRegexp(nameKey, nameVariable).
 					LabelMatchRegexp(podKey, "$ValdGatewayPodName").
-					LabelNotMatchRegexp("backoff_name", backoffNonRPCNameRegexp).
+					LabelMatchRegexp("backoff_name", backoffRPCNameRegexp).
 					Range(intervalVariable)),
 					"\"rpc\"", "\"$1\"", "\"backoff_name\"", "\""+backoffRPCNameRegexp+"\"")).
 					By([]string{"rpc"}),
