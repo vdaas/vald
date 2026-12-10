@@ -97,6 +97,45 @@ gateway:
 gRPC server should be enabled because all Vald components use gRPC to communicate with others.
 The API specs are placed in [Vald APIs](../api).
 
+##### Message size limits
+
+The following fields in `defaults.server_config.servers.grpc.server.grpc` set the size limit, in bytes, of a gRPC message that the server receives or sends.
+Both default to `0`.
+
+```yaml
+defaults:
+  server_config:
+    servers:
+      grpc:
+        server:
+          grpc:
+            max_receive_message_size: 0
+            max_send_message_size: 0
+```
+
+A value greater than `0` or equal to `-1` is applied. Any other value leaves the gRPC library default (4 MiB for receiving and `math.MaxInt32` for sending in the Go gRPC library).
+Use a positive byte value: `-1` is passed to the Go gRPC library as is, which compares message sizes against it directly, so `-1` does not mean unlimited.
+Like other server settings, you can overwrite them for each component, e.g., `gateway.lb.server_config.servers.grpc.server.grpc.max_receive_message_size`.
+
+The client side has separate fields in `defaults.grpc.client.call_option`.
+Both are in bytes and default to `0`. A value greater than `1` is applied. Any other value leaves the gRPC library default (the same as the server).
+
+```yaml
+defaults:
+  grpc:
+    client:
+      call_option:
+        max_recv_msg_size: 0
+        max_send_msg_size: 0
+```
+
+You can also overwrite them for each client of a component, e.g., `gateway.lb.gateway_config.discoverer.agent_client_options.call_option.max_recv_msg_size`.
+
+`defaults.grpc.client.dial_option.max_msg_size` also sets the receiving limit of the client through a default call option (default `0`, applied when greater than `1`).
+Check it too if the receiving limit does not behave as expected.
+
+Since the server and the client use different fields, check both when changing the size limit.
+
 #### REST server
 
 REST server is optional.
