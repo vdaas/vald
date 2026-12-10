@@ -24,6 +24,7 @@ update/libs: \
 	update/chaos-mesh \
 	update/cmake \
 	update/docker \
+	update/docker-buildx \
 	update/faiss \
 	update/go \
 	update/golangci-lint \
@@ -198,6 +199,13 @@ update/docker:
 		$(CURL_AUTH) https://api.github.com/repos/moby/moby/releases/latest \
 		| grep -Po '"tag_name": "\K.*?(?=")' \
 		| sed 's/docker-//g')
+
+.PHONY: update/docker-buildx
+## update docker buildx version
+update/docker-buildx:
+	$(call fetch-version,$(ROOTDIR)/versions/DOCKER_BUILDX_VERSION,\
+		$(CURL_AUTH) https://api.github.com/repos/docker/buildx/releases/latest \
+		| sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p')
 
 .PHONY: update/helm
 ## update helm version
