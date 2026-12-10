@@ -35,6 +35,8 @@ import (
 	"github.com/vdaas/vald/internal/k8s/resource"
 	"github.com/vdaas/vald/internal/log"
 	"github.com/vdaas/vald/internal/net/grpc"
+	"github.com/vdaas/vald/internal/observability"
+	obsmetrics "github.com/vdaas/vald/internal/observability/metrics"
 	"github.com/vdaas/vald/internal/os"
 	"github.com/vdaas/vald/internal/strings"
 	"github.com/vdaas/vald/internal/sync/errgroup"
@@ -86,6 +88,30 @@ func runE2EStrategy(t test.Node) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
+	if cfg.Observability != nil && cfg.Observability.Enabled {
+		var extraMetrics []obsmetrics.Metric
+		if cfg.Collector != nil {
+			extraMetrics = append(extraMetrics, metrics.NewOTELMetrics(cfg.Collector))
+		} else {
+			t.Log("observability enabled but collector is nil, skipping otel metrics registration")
+		}
+
+		obs, err := observability.NewWithConfig(cfg.Observability, extraMetrics...)
+		if err != nil {
+			t.Fatalf("failed to create observability: %v", err)
+		}
+		// ctx is reassigned by newClient below; Stop must use the context observability was started with.
+		obsCtx := ctx
+		if err := obs.PreStart(obsCtx); err != nil {
+			t.Fatalf("failed to start observability: %v", err)
+		}
+		defer func() {
+			if err := obs.Stop(obsCtx); err != nil {
+				t.Logf("failed to stop observability: %v", err)
+			}
+		}()
+	}
 
 	var err error
 	r := new(runner)
