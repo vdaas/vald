@@ -17,6 +17,7 @@ package backoff
 import (
 	"context"
 	"fmt"
+	"path"
 	"reflect"
 	"testing"
 	"time"
@@ -857,34 +858,193 @@ func Test_backoff_RetryVoid(t *testing.T) {
 	})
 }
 
+// hasOwnFramePrefix reports whether name is a FuncName info.StackTrace gives to a
+// frame of this package; such a name may never be returned as the caller.
+func hasOwnFramePrefix(name string) bool {
+	return strings.HasPrefix(name, "backoff.resolveBackoffName") ||
+		strings.HasPrefix(name, "backoff.(*backoff).")
+}
+
 func Test_resolveBackoffName(t *testing.T) {
 	t.Parallel()
-	if got := resolveBackoffName(WithBackoffName(t.Context(), "explicit-target")); got != "explicit-target" {
-		t.Fatalf("resolveBackoffName(explicit) = %q, want %q", got, "explicit-target")
-	}
-	for _, tc := range []struct {
-		name    string
-		in      string
-		useWith bool
+	const callerPrefix = "backoff.Test_resolveBackoffName"
+	tests := []struct {
+		name       string
+		ctxName    string
+		want       string // exact name; empty means a caller frame with callerPrefix
+		useWith    bool
+		viaClosure bool
 	}{
-		{name: "unset"},
-		{name: "Value placeholder", in: "Value", useWith: true},
-		{name: "whitespace", in: "   ", useWith: true},
-	} {
+		{name: "name in ctx is returned as is", ctxName: "explicit-target", useWith: true, want: "explicit-target"},
+		{name: "unset resolves to the caller"},
+		{name: "Value placeholder resolves to the caller", ctxName: "Value", useWith: true},
+		{name: "whitespace resolves to the caller", ctxName: "   ", useWith: true},
+		{name: "empty resolves to the caller", ctxName: "", useWith: true},
+		{name: "anonymous function caller", viaClosure: true},
+	}
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
 			if tc.useWith {
-				ctx = WithBackoffName(ctx, tc.in)
+				ctx = WithBackoffName(ctx, tc.ctxName)
 			}
-			got := resolveBackoffName(ctx)
-			if got == "" || got == "unknown backoff" {
-				t.Fatalf("resolveBackoffName() = %q, want caller frame", got)
+			var got string
+			if tc.viaClosure {
+				got = func() string { return resolveBackoffName(ctx) }()
+			} else {
+				got = resolveBackoffName(ctx)
 			}
-			if strings.Contains(got, "/internal/backoff.") {
-				t.Fatalf("resolveBackoffName() = %q, want internal/backoff frames skipped", got)
+			if tc.want != "" {
+				if got != tc.want {
+					t.Fatalf("resolveBackoffName() = %q, want %q", got, tc.want)
+				}
+				return
+			}
+			if hasOwnFramePrefix(got) {
+				t.Fatalf("resolveBackoffName() = %q, want the caller, not a frame of this package", got)
+			}
+			if !strings.HasPrefix(got, callerPrefix) {
+				t.Fatalf("resolveBackoffName() = %q, want a caller frame with prefix %q", got, callerPrefix)
 			}
 		})
+	}
+}
+
+func Test_isOwnFrame(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		file string
+		want bool
+	}{
+		{name: "source of this package", file: pkgDir() + "/backoff.go", want: true},
+		{name: "another source of this package", file: pkgDir() + "/option.go", want: true},
+		{name: "test of this package is a caller", file: pkgDir() + "/backoff_test.go"},
+		{name: "package with the same name elsewhere", file: "/x/internal/observability/metrics/backoff/backoff.go"},
+		{name: "sub directory of this package", file: pkgDir() + "/sub/backoff.go"},
+		{name: "empty file", file: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isOwnFrame(pkgDir(), info.StackTrace{File: tc.file}); got != tc.want {
+				t.Fatalf("isOwnFrame(%q) = %v, want %v", tc.file, got, tc.want)
+			}
+		})
+	}
+}
+
+// Test_pkgDir checks that pkgDir is non-empty and equals the directory of the File of a
+// real frame of this package's non-test sources, taken the way resolveBackoffName takes
+// frames (info.Get().StackTrace) from inside a callback that production code invokes.
+func Test_pkgDir(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		call func(bo *backoff, f func()) error
+		name string
+	}{
+		{
+			name: "frame of Do",
+			call: func(bo *backoff, f func()) error {
+				_, err := bo.Do(context.Background(), func(context.Context) (any, bool, error) {
+					f()
+					return nil, false, nil
+				})
+				return err
+			},
+		},
+		{
+			name: "frame of RetryVoid",
+			call: func(bo *backoff, f func()) error {
+				return bo.RetryVoid(context.Background(), errors.New("first"), func(context.Context) (bool, error) {
+					f()
+					return false, nil
+				})
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			bo := New(WithInitialDuration("1ms"), WithBackOffTimeLimit("1s"), WithRetryCount(1)).(*backoff)
+			t.Cleanup(bo.Close)
+
+			dir := pkgDir()
+			if dir == "" {
+				t.Fatal("pkgDir() = \"\", want the directory of this package")
+			}
+			var st []info.StackTrace
+			if err := tc.call(bo, func() { st = info.Get().StackTrace }); err != nil {
+				t.Fatalf("call() error = %v, want nil", err)
+			}
+			var own *info.StackTrace
+			for i := range st {
+				if strings.HasPrefix(st[i].FuncName, "backoff.(*backoff).") && !strings.HasSuffix(st[i].File, "_test.go") {
+					own = &st[i]
+					break
+				}
+			}
+			if own == nil {
+				t.Fatalf("no own non-test frame in the stack trace %v", st)
+			}
+			if got := path.Dir(own.File); got != dir {
+				t.Fatalf("path.Dir(%q) = %q, want pkgDir() = %q", own.File, got, dir)
+			}
+			if !isOwnFrame(dir, *own) {
+				t.Fatalf("isOwnFrame(%q, %q) = false, want true", dir, own.File)
+			}
+		})
+	}
+}
+
+func doFailingWithoutName(bo Backoff) error {
+	_, err := bo.Do(context.Background(), func(context.Context) (any, bool, error) {
+		return nil, true, errors.New("do-failing")
+	})
+	return err
+}
+
+func retryVoidFailingWithoutName(bo *backoff) error {
+	return bo.RetryVoid(context.Background(), errors.New("first"), func(context.Context) (bool, error) {
+		return true, errors.New("retry-failing")
+	})
+}
+
+// TestMetrics_backoffNameIsCaller checks that retries without a name in ctx are
+// counted per caller, not under the name of a frame of this package.
+func TestMetrics_backoffNameIsCaller(t *testing.T) {
+	t.Parallel()
+	bo := New(
+		WithInitialDuration("1ms"),
+		WithBackOffTimeLimit("1s"),
+		WithRetryCount(2),
+	).(*backoff)
+	t.Cleanup(bo.Close)
+
+	tests := []struct {
+		call func() error
+		name string
+		want string
+	}{
+		{name: "Do", call: func() error { return doFailingWithoutName(bo) }, want: "backoff.doFailingWithoutName"},
+		{name: "RetryVoid", call: func() error { return retryVoidFailingWithoutName(bo) }, want: "backoff.retryVoidFailingWithoutName"},
+	}
+	for _, tc := range tests {
+		if err := tc.call(); err == nil {
+			t.Fatalf("%s: error = nil, want the last retry error", tc.name)
+		}
+	}
+	got := Metrics(t.Context())
+	for _, tc := range tests {
+		if got[tc.want] <= 0 {
+			t.Errorf("%s: Metrics()[%q] = %d, want > 0; Metrics() = %v", tc.name, tc.want, got[tc.want], got)
+		}
+	}
+	for name := range got {
+		if hasOwnFramePrefix(name) {
+			t.Errorf("Metrics() has the key %q of a frame of this package; %v", name, got)
+		}
 	}
 }
 
