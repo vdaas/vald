@@ -314,6 +314,7 @@ $(BUN_GLOBAL_BIN)/cspell: bun/install
 bun/install: $(BINDIR)/bun
 
 # Reuse a bun already on PATH (e.g. oven-sh/setup-bun in CI) instead of re-downloading it.
+# versions/BUN_VERSION therefore pins only a fresh install; an existing bun is used as is.
 # bun.sh/install downloads the zip from GitHub without retrying; retry the whole install.
 # Silent: lint targets pipe their stdout into reviewdog, and this recipe re-runs whenever
 # bun lives outside $(BINDIR).
@@ -321,7 +322,7 @@ $(BINDIR)/bun:
 	@if command -v bun >/dev/null 2>&1; then exit 0; fi; \
 	for i in 1 2 3 4 5; do \
 		$(CURL_DOWNLOAD) https://bun.sh/install \
-		| BUN_INSTALL=$(BUN_INSTALL) bash && break; \
+		| BUN_INSTALL=$(BUN_INSTALL) bash -s "bun-v$(BUN_VERSION)" && break; \
 		sleep $$((i * 5)); \
 	done; \
 	test -x $(BUN_INSTALL)/bin/bun

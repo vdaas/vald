@@ -20,6 +20,7 @@ update/libs: \
 	update/buf \
 	update/buildkit \
 	update/buildkit-syft-scanner \
+	update/bun \
 	update/busybox \
 	update/chaos-mesh \
 	update/cmake \
@@ -241,6 +242,13 @@ update/buf:
 	$(call fetch-version,$(ROOTDIR)/versions/BUF_VERSION,\
 		$(CURL_AUTH) https://api.github.com/repos/bufbuild/buf/releases/latest \
 		| grep -Po '"tag_name": "\K.*?(?=")')
+
+.PHONY: update/bun
+## update bun version
+update/bun:
+	$(call fetch-version,$(ROOTDIR)/versions/BUN_VERSION,\
+		$(CURL_AUTH) https://api.github.com/repos/oven-sh/bun/releases/latest \
+		| sed -n 's/.*"tag_name": "bun-v\([^"]*\)".*/\1/p')
 
 .PHONY: update/busybox
 ## update busybox version
