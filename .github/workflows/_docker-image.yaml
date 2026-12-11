@@ -123,10 +123,9 @@ jobs:
             ['arm64']='{"arch":"arm64","runs-on":"ubuntu-24.04-arm"}'
           )
 
-          if [[ "${{ github.ref }}" = "refs/heads/main" || "${{ github.ref }}" =~ ^refs/heads/release/v[0-9]+\.[0-9]+$ || "${{ github.ref }}" =~ ^refs/tags/.* ]]; then
-            echo "Push to main branch or tag a version. Building for all architectures."
-            MATRIX="[$(IFS=,; echo "${ARCHS[*]}")]"
-          elif [[ "${{ github.event_name }}" = "pull_request" || "${{ github.event_name }}" = "pull_request_target" ]]; then
+          # pull_request_target runs with GITHUB_REF=<default branch> (refs/heads/main), so the
+          # event name must be checked before the ref; otherwise PRs from forks build all architectures.
+          if [[ "${GITHUB_EVENT_NAME}" = "pull_request" || "${GITHUB_EVENT_NAME}" = "pull_request_target" ]]; then
             echo "Building for labeled architectures on Pull Request."
             labels=$(jq -r '[ .pull_request.labels[]?.name | select(startswith("actions/build/")) ] | if length==0 then ["actions/build/amd64"] else . end | @tsv' "$GITHUB_EVENT_PATH")
             archs=()
@@ -139,6 +138,9 @@ jobs:
               fi
             done
             MATRIX=$(IFS=,; echo "[${archs[*]}]")
+          elif [[ "${GITHUB_REF}" = "refs/heads/main" || "${GITHUB_REF}" =~ ^refs/heads/release/v[0-9]+\.[0-9]+$ || "${GITHUB_REF}" =~ ^refs/tags/.* ]]; then
+            echo "Push to main branch or tag a version. Building for all architectures."
+            MATRIX="[$(IFS=,; echo "${ARCHS[*]}")]"
           fi
 
           echo "MATRIX is determined: ${MATRIX}"
