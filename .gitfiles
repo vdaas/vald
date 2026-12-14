@@ -13,7 +13,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-internal/tls/curve_test.go
 .all-contributorsrc
 .coderabbit.yaml
 .commit_template
@@ -1728,6 +1727,7 @@ internal/timeutil/time.go
 internal/timeutil/time_bench_test.go
 internal/timeutil/time_test.go
 internal/tls/crl_test.go
+internal/tls/curve_test.go
 internal/tls/doc.go
 internal/tls/option.go
 internal/tls/option_test.go
