@@ -23,6 +23,9 @@ edition = "2024"
 [dependencies]
 algorithm = { version = "0.1.0", path = "../../libs/algorithm" }
 qbg = { version = "0.1.0", path = "../../libs/algorithms/qbg" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
 anyhow = "1.0.104"
 config = "0.15.25"
 flexi_logger = "0.32"

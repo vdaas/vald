@@ -65,11 +65,12 @@ async fn get_object(
         }
         let result = s.get_object(uuid.clone());
         match result {
-            Err(_err) => {
+            Err(algorithm::Error::ObjectIDNotFound { .. }) => {
                 let status =
                     Status::new(Code::NotFound, format!("uuid {}'s object not found", uuid));
                 Err(status)
             }
+            Err(err) => Err(Status::internal(err.to_string())),
             Ok((vec, ts)) => Ok(object::Vector {
                 id: uuid,
                 vector: vec,
@@ -85,7 +86,9 @@ impl object_server::Object for super::Agent {
         &self,
         _request: tonic::Request<object::Id>,
     ) -> std::result::Result<tonic::Response<object::Id>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this object RPC",
+        ))
     }
     async fn get_object(
         &self,
@@ -146,13 +149,17 @@ impl object_server::Object for super::Agent {
         &self,
         _request: tonic::Request<object::list::Request>,
     ) -> std::result::Result<tonic::Response<Self::StreamListObjectStream>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this object RPC",
+        ))
     }
 
     async fn get_timestamp(
         &self,
         _request: tonic::Request<object::TimestampRequest>,
     ) -> std::result::Result<tonic::Response<object::Timestamp>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this object RPC",
+        ))
     }
 }
