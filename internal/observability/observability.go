@@ -109,14 +109,13 @@ func New(opts ...Option) (Observability, error) {
 	return o, nil
 }
 
+// PreStart starts the exporters and registers the metrics. On failure it stops the exporters it has
+// already started, so a failed PreStart leaves nothing to Stop (Stop is not safe on exporters that
+// were never started).
 func (o *observability) PreStart(ctx context.Context) error {
 	for i, ex := range o.exporters {
 		if err := ex.Start(ctx); err != nil {
-			for _, ex := range o.exporters[:i] {
-				if err := ex.Stop(ctx); err != nil {
-					log.Error(err)
-				}
-			}
+			o.stopExporters(ctx, o.exporters[:i])
 			return err
 		}
 	}
@@ -124,10 +123,19 @@ func (o *observability) PreStart(ctx context.Context) error {
 	meter := metrics.GetMeter()
 	for _, m := range o.metrics {
 		if err := m.Register(meter); err != nil {
+			o.stopExporters(ctx, o.exporters)
 			return err
 		}
 	}
 	return nil
+}
+
+func (*observability) stopExporters(ctx context.Context, exps []exporter.Exporter) {
+	for _, ex := range exps {
+		if err := ex.Stop(ctx); err != nil {
+			log.Error(err)
+		}
+	}
 }
 
 func (*observability) Start(context.Context) <-chan error {
