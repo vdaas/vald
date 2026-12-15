@@ -117,7 +117,8 @@ A value greater than `0` is applied as is, and `-1` means unlimited: the server 
 `0` leaves the gRPC library default, and so does any other negative value (4 MiB for receiving and `math.MaxInt32` for sending in the Go gRPC library).
 `-1` on the receiving side removes the size guard of the server.
 The server sizes its codec buffer pool from the larger of the two applied limits, and `InitCodec` caps the largest configured tier passed to `mem.NewTieredBufferPool` at 256 MiB (`internal/net/grpc/codec.go`).
-This is not a limit on retained buffer size: buffers larger than that tier are served by the library's simple buffer pool, which can also retain them after use.
+The pool is process-wide and initialized only once, so the first server constructed decides the tiers; the limit of a later server cannot resize them.
+The 256 MiB cap does not limit the size of pooled buffers: larger buffers are served by the library's simple buffer pool, which can also keep them after use.
 So with `-1` on either side, or a value above 256 MiB, large buffers may stay pooled; prefer a positive value that fits your workload.
 Like other server settings, you can overwrite them for each component, e.g., `gateway.lb.server_config.servers.grpc.server.grpc.max_receive_message_size`.
 
@@ -137,7 +138,8 @@ defaults:
 You can also overwrite them for each client of a component, e.g., `gateway.lb.gateway_config.discoverer.agent_client_options.call_option.max_recv_msg_size`.
 
 `defaults.grpc.client.dial_option.max_msg_size` also sets the receiving limit of the client through a default call option (default `0`, applied when greater than `1`, so it ignores `-1` too).
-Check it too if the receiving limit does not behave as expected.
+If `call_option.max_recv_msg_size` is greater than `1`, it overrides `dial_option.max_msg_size`; if it is `0`, a `dial_option.max_msg_size` greater than `1` is the effective receiving limit instead of the gRPC library default.
+Check both when the receiving limit does not behave as expected.
 
 Since the server and the client use different fields, check both when changing the size limit.
 
