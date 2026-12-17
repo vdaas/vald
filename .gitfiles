@@ -806,6 +806,7 @@ hack/grafana/gen/src/index_correction.go
 hack/grafana/gen/src/main.go
 hack/grafana/gen/src/otel.go
 hack/grafana/gen/src/overview.go
+hack/grafana/gen/src/overview_test.go
 hack/grafana/gen/src/puzzle.go
 hack/grafana/gen/src/stat.go
 hack/grafana/gen/src/timeseries.go
