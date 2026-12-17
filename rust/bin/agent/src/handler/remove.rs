@@ -182,7 +182,7 @@ impl remove_server::Remove for super::Agent {
         &self,
         _request: tonic::Request<remove::TimestampRequest>,
     ) -> std::result::Result<tonic::Response<object::Locations>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " Server streaming response type for the StreamRemove method."]

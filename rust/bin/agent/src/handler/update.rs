@@ -98,6 +98,7 @@ pub(crate) async fn update(
                 let resource_name = format!("{}: {}({})", api_name, name, ip);
                 let request_bytes = request.encode_to_vec();
                 let status = match err {
+                    Error::InvalidVector {} => Status::invalid_argument(err.to_string()),
                     Error::FlushingIsInProgress {} => {
                         let err_details = build_error_details(
                             err,
@@ -435,6 +436,6 @@ impl update_server::Update for super::Agent {
         &self,
         _request: tonic::Request<update::TimestampRequest>,
     ) -> std::result::Result<tonic::Response<object::Location>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 }

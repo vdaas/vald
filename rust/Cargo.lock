@@ -36,6 +36,9 @@ dependencies = [
  "prost-types",
  "proto",
  "qbg",
+ "serde",
+ "serde_json",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -57,10 +60,7 @@ name = "algorithm"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "faiss",
- "ngt",
  "proto",
- "qbg",
  "tonic",
 ]
 

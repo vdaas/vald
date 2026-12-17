@@ -74,6 +74,7 @@ async fn search(
                 let resource_name = format!("{}: {}({})", api_name, name, ip);
                 let request_bytes = request.encode_to_vec();
                 let status = match err {
+                    Error::InvalidVector {} => Status::invalid_argument(err.to_string()),
                     Error::CreateIndexingIsInProgress {} => {
                         let err_details = build_error_details(
                             err,
@@ -202,7 +203,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::IdRequest>,
     ) -> Result<tonic::Response<search::Response>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " Server streaming response type for the StreamSearch method."]
@@ -251,7 +252,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<tonic::Streaming<search::IdRequest>>,
     ) -> std::result::Result<tonic::Response<Self::StreamSearchByIDStream>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " A method to search indexed vectors by multiple vectors in a single request.\n"]
@@ -276,7 +277,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::MultiIdRequest>,
     ) -> std::result::Result<tonic::Response<search::Responses>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " A method to linear search indexed vectors by a raw vector.\n"]
@@ -284,7 +285,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::Request>,
     ) -> std::result::Result<tonic::Response<search::Response>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " A method to linear search indexed vectors by ID.\n"]
@@ -292,7 +293,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::IdRequest>,
     ) -> std::result::Result<tonic::Response<search::Response>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " Server streaming response type for the StreamLinearSearch method."]
@@ -303,7 +304,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<tonic::Streaming<search::Request>>,
     ) -> std::result::Result<tonic::Response<Self::StreamLinearSearchStream>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " Server streaming response type for the StreamLinearSearchByID method."]
@@ -315,7 +316,7 @@ impl search_server::Search for super::Agent {
         _request: tonic::Request<tonic::Streaming<search::IdRequest>>,
     ) -> std::result::Result<tonic::Response<Self::StreamLinearSearchByIDStream>, tonic::Status>
     {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " A method to linear search indexed vectors by multiple vectors in a single\n request.\n"]
@@ -323,7 +324,7 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::MultiRequest>,
     ) -> std::result::Result<tonic::Response<search::Responses>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 
     #[doc = " A method to linear search indexed vectors by multiple IDs in a single\n request.\n"]
@@ -331,6 +332,6 @@ impl search_server::Search for super::Agent {
         &self,
         _request: tonic::Request<search::MultiIdRequest>,
     ) -> std::result::Result<tonic::Response<search::Responses>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented("QBG does not provide this RPC"))
     }
 }

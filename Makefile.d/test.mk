@@ -218,6 +218,8 @@ test/rust: \
 test/rust/qbg: \
 	rust/toolchain/sync
 	$(CC_ENV_VARS) \
+	cargo test --manifest-path rust/Cargo.toml --package qbg --lib -- tests::test_index_owns_returned_vectors --exact --show-output
+	$(CC_ENV_VARS) \
 	cargo test --manifest-path rust/Cargo.toml --package qbg --lib -- tests::test_ffi_qbg --exact --show-output
 	$(CC_ENV_VARS) \
 	cargo test --manifest-path rust/Cargo.toml --package qbg --lib -- tests::test_ffi_qbg_prebuilt --exact --show-output
@@ -233,7 +235,7 @@ test/rust/qbg: \
 test/rust/agent: \
 	rust/toolchain/sync
 	$(CC_ENV_VARS) \
-	cargo test --manifest-path rust/Cargo.toml --package agent -- handler::common::tests --show-output
+	cargo test --manifest-path rust/Cargo.toml --package agent -- --show-output
 
 .PHONY: test/rust/core
 ## run unit tests for pure-rust workspace crates

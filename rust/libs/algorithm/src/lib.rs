@@ -13,7 +13,7 @@
 // limitations under the License.
 use anyhow::Result;
 use proto::payload::v1::search;
-use std::{collections::HashMap, error, fmt, i64};
+use std::{collections::HashMap, error, fmt};
 
 pub trait MultiError {
     fn new_uuid_already_exists(uuids: Vec<String>) -> Error;
@@ -53,6 +53,10 @@ pub enum Error {
     },
     ObjectIDNotFound {
         uuid: String,
+    },
+    InvalidVector {},
+    Backend {
+        message: String,
     },
     Unknown {},
 }
@@ -136,6 +140,10 @@ impl fmt::Display for Error {
                 }
             }
             Error::ObjectIDNotFound { uuid } => write!(f, "uuid {}'s object id not found", uuid),
+            Error::InvalidVector {} => {
+                f.write_str("vector or search parameters contain invalid values")
+            }
+            Error::Backend { message } => f.write_str(message),
             Error::Unknown {} => write!(f, "unknown error"),
         }
     }
