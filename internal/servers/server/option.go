@@ -16,6 +16,7 @@ package server
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -425,15 +426,29 @@ func WithDisableRestart() Option {
 	}
 }
 
+// grpcMaxMsgSize resolves a configured gRPC max message size to the value passed to grpc-go.
+// grpc-go compares message lengths against the limit as is and does not treat a negative value as unlimited,
+// so -1 is converted to math.MaxInt. Zero and the other negative values are not applied.
+func grpcMaxMsgSize(size int) (int, bool) {
+	switch {
+	case size > 0:
+		return size, true
+	case size == -1:
+		return math.MaxInt, true
+	default:
+		return 0, false
+	}
+}
+
 // WithGRPCMaxReceiveMessageSize returns an Option that configures the gRPC maximum receive message size for the server.
-// If size is greater than zero or equal to -1, it applies the corresponding grpc.MaxRecvMsgSize setting and updates the server's recorded max message size when
-// the provided size is larger; otherwise the option has no effect.
+// A size greater than zero is applied as is, and -1 is applied as unlimited (math.MaxInt); otherwise the option has no effect.
+// The server's recorded max message size is updated when the applied size is larger.
 func WithGRPCMaxReceiveMessageSize(size int) Option {
 	return func(s *server) error {
-		if size > 0 || size == -1 {
-			s.grpc.opts = append(s.grpc.opts, grpc.MaxRecvMsgSize(size))
-			if size > s.grpc.maxMsgSize {
-				s.grpc.maxMsgSize = size
+		if v, ok := grpcMaxMsgSize(size); ok {
+			s.grpc.opts = append(s.grpc.opts, grpc.MaxRecvMsgSize(v))
+			if v > s.grpc.maxMsgSize {
+				s.grpc.maxMsgSize = v
 			}
 		}
 		return nil
@@ -441,15 +456,14 @@ func WithGRPCMaxReceiveMessageSize(size int) Option {
 }
 
 // WithGRPCMaxSendMessageSize returns an Option that sets the maximum gRPC send message size.
-// If size is greater than zero or -1 (unlimited), the corresponding grpc.MaxSendMsgSize option
-// is appended to the server's gRPC options and s.grpc.maxMsgSize is updated when the provided
-// size is larger than the current recorded maximum.
+// A size greater than zero is applied as is, and -1 is applied as unlimited (math.MaxInt); otherwise the option has no effect.
+// The server's recorded max message size is updated when the applied size is larger.
 func WithGRPCMaxSendMessageSize(size int) Option {
 	return func(s *server) error {
-		if size > 0 || size == -1 {
-			s.grpc.opts = append(s.grpc.opts, grpc.MaxSendMsgSize(size))
-			if size > s.grpc.maxMsgSize {
-				s.grpc.maxMsgSize = size
+		if v, ok := grpcMaxMsgSize(size); ok {
+			s.grpc.opts = append(s.grpc.opts, grpc.MaxSendMsgSize(v))
+			if v > s.grpc.maxMsgSize {
+				s.grpc.maxMsgSize = v
 			}
 		}
 		return nil
