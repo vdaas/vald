@@ -15,8 +15,8 @@ use algorithm::Error;
 use log::{error, info};
 use proto::{
     core::v1::agent_server,
-    payload::v1::{Empty, control, info},
-    vald::v1::index_server,
+    payload::v1::{Empty, control, flush, info},
+    vald::v1::{flush_server, index_server},
 };
 use std::collections::HashMap;
 use tonic::{Code, Status};
@@ -35,8 +35,11 @@ impl agent_server::Agent for super::Agent {
         let domain = hostname.as_str();
         let res = Empty {};
         {
-            let mut s = self.s.write().await;
-            let result = s.create_index();
+            let service = self.s.clone();
+            let result =
+                tokio::task::spawn_blocking(move || service.blocking_write().create_index())
+                    .await
+                    .map_err(|err| Status::internal(format!("QBG index worker failed: {err}")))?;
             match result {
                 Err(err) => {
                     let metadata = HashMap::new();
@@ -105,8 +108,10 @@ impl agent_server::Agent for super::Agent {
         let domain = hostname.as_str();
         let res = Empty {};
         {
-            let mut s = self.s.write().await;
-            let result = s.save_index();
+            let service = self.s.clone();
+            let result = tokio::task::spawn_blocking(move || service.blocking_write().save_index())
+                .await
+                .map_err(|err| Status::internal(format!("QBG save worker failed: {err}")))?;
             match result {
                 Err(err) => {
                     error!("{:?}", err);
@@ -134,7 +139,8 @@ impl agent_server::Agent for super::Agent {
         &self,
         _request: tonic::Request<control::CreateIndexRequest>,
     ) -> std::result::Result<tonic::Response<Empty>, tonic::Status> {
-        todo!()
+        self.flush_index().await?;
+        Ok(tonic::Response::new(Empty {}))
     }
 }
 
@@ -150,7 +156,9 @@ impl index_server::Index for super::Agent {
             let s = self.s.read().await;
             Ok(tonic::Response::new(info::index::Count {
                 stored: s.len(),
-                uncommitted: s.insert_vqueue_buffer_len() + s.delete_vqueue_buffer_len(),
+                uncommitted: s
+                    .insert_vqueue_buffer_len()
+                    .saturating_add(s.delete_vqueue_buffer_len()),
                 indexing: s.is_indexing(),
                 saving: s.is_saving(),
             }))
@@ -162,14 +170,18 @@ impl index_server::Index for super::Agent {
         &self,
         _request: tonic::Request<Empty>,
     ) -> std::result::Result<tonic::Response<info::index::Detail>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this index metadata RPC",
+        ))
     }
     #[doc = " Represent the RPC to get the agent index statistics.\n"]
     async fn index_statistics(
         &self,
         _request: tonic::Request<Empty>,
     ) -> std::result::Result<tonic::Response<info::index::Statistics>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this index metadata RPC",
+        ))
     }
 
     #[doc = " Represent the RPC to get the agent index detailed statistics.\n"]
@@ -177,7 +189,9 @@ impl index_server::Index for super::Agent {
         &self,
         _request: tonic::Request<Empty>,
     ) -> std::result::Result<tonic::Response<info::index::StatisticsDetail>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this index metadata RPC",
+        ))
     }
 
     #[doc = " Represent the RPC to get the index property.\n"]
@@ -185,6 +199,42 @@ impl index_server::Index for super::Agent {
         &self,
         _request: tonic::Request<Empty>,
     ) -> std::result::Result<tonic::Response<info::index::PropertyDetail>, tonic::Status> {
-        todo!()
+        Err(Status::unimplemented(
+            "QBG does not provide this index metadata RPC",
+        ))
+    }
+}
+
+impl super::Agent {
+    async fn flush_index(&self) -> Result<info::index::Count, Status> {
+        let service = self.s.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut service = service.blocking_write();
+            match service.create_index() {
+                Ok(()) | Err(Error::UncommittedIndexNotFound {}) => {}
+                Err(err) => return Err(Status::internal(err.to_string())),
+            }
+            service
+                .save_index()
+                .map_err(|err| Status::internal(err.to_string()))?;
+            Ok(info::index::Count {
+                stored: service.len(),
+                uncommitted: 0,
+                indexing: false,
+                saving: false,
+            })
+        })
+        .await
+        .map_err(|err| Status::internal(format!("QBG flush worker failed: {err}")))?
+    }
+}
+
+#[tonic::async_trait]
+impl flush_server::Flush for super::Agent {
+    async fn flush(
+        &self,
+        _request: tonic::Request<flush::Request>,
+    ) -> Result<tonic::Response<info::index::Count>, Status> {
+        self.flush_index().await.map(tonic::Response::new)
     }
 }
