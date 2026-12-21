@@ -19,6 +19,8 @@ import (
 	"maps"
 	"math"
 	stdrand "math/rand/v2"
+	"path"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -74,12 +76,30 @@ func New(opts ...Option) Backoff {
 	return b
 }
 
+// pkgDir returns the directory of this package's sources, in the same form as the File
+// of info.StackTrace (both come from runtime.Caller, so it holds under -trimpath too).
+func pkgDir() string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		return ""
+	}
+	return path.Dir(file)
+}
+
+// isOwnFrame reports whether f runs in this package's non-test sources; dir is pkgDir().
+// info.StackTrace trims FuncName to "backoff.(*backoff).Do", so it can not tell
+// this package from other packages named backoff or from its own tests.
+func isOwnFrame(dir string, f info.StackTrace) bool {
+	return dir != "" && path.Dir(f.File) == dir && !strings.HasSuffix(f.File, "_test.go")
+}
+
 func resolveBackoffName(ctx context.Context) string {
 	name := FromBackoffName(ctx)
 	if name == "" || name == "Value" || strings.TrimSpace(name) == "" {
 		st := info.Get().StackTrace
+		dir := pkgDir()
 		for _, f := range st {
-			if f.FuncName != "" && !strings.Contains(f.FuncName, "/internal/backoff.") {
+			if f.FuncName != "" && !isOwnFrame(dir, f) {
 				return f.FuncName
 			}
 		}

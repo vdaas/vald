@@ -23,13 +23,6 @@ import (
 
 type Option func(*credentials) error
 
-var defaultCurvePreferences = []tls.CurveID{
-	tls.CurveP521,
-	tls.CurveP384,
-	tls.CurveP256,
-	tls.X25519,
-}
-
 var defaultNextProtos = []string{
 	"http/1.1",
 	"h2",
@@ -43,7 +36,6 @@ var defaultOptions = func() []Option {
 		WithTLSConfig(&tls.Config{
 			MinVersion:             tls.VersionTLS12,
 			NextProtos:             defaultNextProtos,
-			CurvePreferences:       defaultCurvePreferences,
 			SessionTicketsDisabled: true,
 			// PreferServerCipherSuites: true,
 			// CipherSuites: []uint16{
