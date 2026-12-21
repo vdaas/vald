@@ -598,3 +598,5 @@ func TestOTELMetrics_ConcurrentCollect(t *testing.T) {
 		})
 	}
 }
+
+// NOT IMPLEMENTED BELOW
