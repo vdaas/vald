@@ -150,6 +150,7 @@ const (
 	rustNgtRsPath       = "rust/libs/ngt-rs/**"
 	rustNgtPath         = "rust/libs/ngt/**"
 	rustProtoPath       = "rust/libs/proto/**"
+	rustZVecPath        = "rust/libs/algorithms/zvec/**"
 
 	excludeTestFilesPath = "!**/*_test.go"
 	excludeMockFilesPath = "!**/*_mock.go"
@@ -547,7 +548,14 @@ var (
 	}
 	rustBuildCommands = []string{
 		"make rust/target/release/${APP_NAME}",
+		"find rust/target/release/build -name libzvec_c_api.so -exec cp {} /usr/lib/libzvec_c_api.so \\;",
 		"mv \"rust/target/release/${APP_NAME}\" \"{{$.BinDir}}/${APP_NAME}\"",
+		"mkdir -p /usr/local/lib/vald",
+		"ldconfig",
+		"ldd {{$.BinDir}}/${APP_NAME} > /tmp/vald-runtime-libs",
+		"! grep -q 'not found' /tmp/vald-runtime-libs",
+		"awk '$2 == \"=>\" && $3 ~ /^\\// {print $3} $1 ~ /^\\// {print $1}' /tmp/vald-runtime-libs | sort -u | xargs -r -I {} cp -L {} /usr/local/lib/vald/",
+		"cp -L \"$(awk '$1 ~ /^\\// {print $1; exit}' /tmp/vald-runtime-libs)\" /usr/local/lib/vald/ld.so",
 		"rm -rf rust/target",
 	}
 	e2eBuildCommands = []string{
@@ -820,7 +828,7 @@ func setPullRequestPaths(rootDir string, data *Data) error {
 	case Rust:
 		data.PullRequestPaths = append(data.PullRequestPaths,
 			apisProtoPath, cargoLockPath, cargoTomlPath, rustBinAgentDirPath,
-			rustNgtRsPath, rustNgtPath, rustProtoPath, rustVersionPath)
+			rustNgtRsPath, rustNgtPath, rustProtoPath, rustZVecPath, rustVersionPath)
 	case Other:
 	}
 	trivyIgnorePath := path.Join(trivyIgnoreDirPath, data.Name)
@@ -1241,6 +1249,13 @@ func run() error {
 			Preprocess: []string{
 				ngtClangLTOPreprocess,
 				faissPreprocess,
+			},
+			// Bundle the loader with its complete dependency closure so the
+			// Rust agent and BLAS use the builder's matching glibc at runtime.
+			StageFiles: []string{"/usr/local/lib/vald"},
+			Entrypoints: []string{
+				"/usr/local/lib/vald/ld.so", "--library-path", "/usr/local/lib/vald",
+				"{{$.BinDir}}/{{.AppName}}",
 			},
 		},
 		vald + "-" + agentSidecar: {

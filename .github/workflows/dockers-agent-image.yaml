@@ -46,7 +46,9 @@ jobs:
       image_name: ${{ needs.build.outputs.image_name }}
       primary_tag: ${{ needs.build.outputs.primary_tag }}
     uses: ./.github/workflows/_docker-image-sign.yaml
-    if: "!cancelled() && needs.build.outputs.merge_succeeded == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')"
+    if:
+      "!cancelled() && needs.build.outputs.merge_succeeded == 'true' && github.event_name
+      == 'push' && startsWith(github.ref, 'refs/tags/')"
     needs:
       - build
 permissions: {}
@@ -78,6 +80,7 @@ on:
       - rust/Cargo.lock
       - rust/Cargo.toml
       - rust/bin/agent
+      - rust/libs/algorithms/zvec/**
       - rust/libs/ngt-rs/**
       - rust/libs/ngt/**
       - rust/libs/proto/**
@@ -105,6 +108,7 @@ on:
       - rust/Cargo.lock
       - rust/Cargo.toml
       - rust/bin/agent
+      - rust/libs/algorithms/zvec/**
       - rust/libs/ngt-rs/**
       - rust/libs/ngt/**
       - rust/libs/proto/**

@@ -28,7 +28,7 @@ use super::insert::insert as insert_fn;
 use super::update::update as update_fn;
 
 async fn upsert(
-    s: Arc<RwLock<dyn algorithm::ANN>>,
+    s: Arc<RwLock<Box<dyn algorithm::ANN>>>,
     resource_type: &str,
     api_name: &str,
     name: &str,
@@ -96,6 +96,8 @@ async fn upsert(
         let rt_name;
         let result;
         let exists = s_inner.exists(uuid.clone());
+        // The insert and update handlers take the write lock.
+        drop(s_inner);
         if exists {
             result = update_fn(
                 s.clone(),
@@ -295,6 +297,7 @@ impl upsert_server::Upsert for super::Agent {
                 }
             }
 
+            drop(s);
             if ireqs.requests.len() <= 0 {
                 let res = self.multi_update(tonic::Request::new(ureqs)).await?;
                 return Ok(res);
@@ -318,5 +321,99 @@ impl upsert_server::Upsert for super::Agent {
                 return Ok(tonic::Response::new(locs));
             }
         }
+    }
+}
+
+#[cfg(all(test, feature = "zvec"))]
+mod tests {
+    use super::upsert_server::Upsert;
+    use super::{object, upsert};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use tonic::Request;
+
+    fn request(id: &str, value: f32, timestamp: i64) -> upsert::Request {
+        upsert::Request {
+            vector: Some(object::Vector {
+                id: id.into(),
+                vector: vec![value; 3],
+                ..Default::default()
+            }),
+            config: Some(upsert::Config {
+                timestamp,
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn zvec_upsert_inserts_and_updates_without_holding_a_read_lock() {
+        let path = std::env::temp_dir().join(format!(
+            "vald-agent-upsert-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let service = zvec::Service::new(path.to_str().expect("UTF-8 path"), 3, vec![], vec![])
+            .expect("create Zvec collection");
+        let agent = super::super::Agent::new(
+            Box::new(service),
+            "test-agent",
+            "127.0.0.1",
+            "test",
+            "test",
+            2,
+        );
+        let timeout = Duration::from_secs(5);
+        for (value, timestamp) in [(1.0, 1), (2.0, 2)] {
+            let location = tokio::time::timeout(
+                timeout,
+                agent.upsert(Request::new(request("first", value, timestamp))),
+            )
+            .await
+            .expect("Upsert must release its read lock")
+            .expect("upsert")
+            .into_inner();
+            assert_eq!(location.uuid, "first");
+            assert_eq!(
+                agent
+                    .s
+                    .read()
+                    .await
+                    .get_object("first".into())
+                    .expect("first"),
+                (vec![value; 3], timestamp)
+            );
+        }
+
+        let mixed = upsert::MultiRequest {
+            requests: vec![request("first", 3.0, 3), request("second", 4.0, 4)],
+        };
+        let locations = tokio::time::timeout(timeout, agent.multi_upsert(Request::new(mixed)))
+            .await
+            .expect("MultiUpsert must release its read lock")
+            .expect("multi-upsert")
+            .into_inner();
+        let mut ids: Vec<_> = locations
+            .locations
+            .iter()
+            .map(|loc| loc.uuid.as_str())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["first", "second"]);
+        {
+            let service = agent.s.read().await;
+            assert_eq!(
+                service.get_object("first".into()).expect("first").0,
+                vec![3.0; 3]
+            );
+            assert_eq!(
+                service.get_object("second".into()).expect("second"),
+                (vec![4.0; 3], 4)
+            );
+        }
+        drop(agent);
+        std::fs::remove_dir_all(path).expect("remove test collection");
     }
 }
