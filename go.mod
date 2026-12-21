@@ -60,8 +60,8 @@ replace (
 	golang.org/x/net => golang.org/x/net v0.65.0
 	golang.org/x/oauth2 => golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync => golang.org/x/sync v0.25.0
-	golang.org/x/sys => golang.org/x/sys v0.50.0
-	golang.org/x/text => golang.org/x/text v0.44.0
+	golang.org/x/sys => golang.org/x/sys v0.51.0
+	golang.org/x/text => golang.org/x/text v0.45.0
 	golang.org/x/time => golang.org/x/time v0.16.0
 	golang.org/x/tools => golang.org/x/tools v0.53.0
 	gonum.org/v1/hdf5 => gonum.org/v1/hdf5 v0.0.0-20210714002203-8c5d23bc6946
