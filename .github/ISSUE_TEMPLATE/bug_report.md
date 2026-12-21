@@ -23,7 +23,7 @@ assignees: ""
 <!--- Please change the versions below along with your environment -->
 
 - Vald Version: v1.8.1
-- Go Version: v1.27.4
+- Go Version: v1.27.5
 - Rust Version: v1.100.1
 - Docker Version: v29.10.1
 - Kubernetes Version: v1.37.3

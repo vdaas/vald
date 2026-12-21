@@ -1,6 +1,6 @@
 module github.com/vdaas/vald
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go => buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
@@ -57,7 +57,7 @@ replace (
 	go.uber.org/ratelimit => go.uber.org/ratelimit v0.3.1
 	go.uber.org/zap => go.uber.org/zap v1.28.0
 	gocloud.dev => gocloud.dev v0.49.0
-	golang.org/x/net => golang.org/x/net v0.63.0
+	golang.org/x/net => golang.org/x/net v0.65.0
 	golang.org/x/oauth2 => golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync => golang.org/x/sync v0.25.0
 	golang.org/x/sys => golang.org/x/sys v0.50.0
@@ -136,10 +136,10 @@ require (
 	go.uber.org/ratelimit v0.0.0-00010101000000-000000000000
 	go.uber.org/zap v1.28.0
 	gocloud.dev v0.0.0-00010101000000-000000000000
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.53.0
 	gonum.org/v1/hdf5 v0.0.0-00010101000000-000000000000
@@ -150,7 +150,7 @@ require (
 	gopkg.in/yaml.v2 v2.4.0
 	gopkg.in/yaml.v3 v3.0.1
 	k8s.io/api v0.38.0
-	k8s.io/apiextensions-apiserver v0.38.0
+	k8s.io/apiextensions-api v0.38.0
 	k8s.io/apimachinery v0.38.0
 	k8s.io/client-go v0.38.0
 	k8s.io/metrics v0.0.0-00010101000000-000000000000
@@ -227,6 +227,7 @@ require (
 	github.com/quasilyte/gogrep v0.5.0 // indirect
 	github.com/quasilyte/stdinfo v0.0.0-20220114132959-f7386bf02567 // indirect
 	github.com/scylladb/go-reflectx v1.0.1 // indirect
+	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.10.0 // indirect
 	github.com/stretchr/objx v0.8.0 // indirect
@@ -239,18 +240,17 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20240213143201-ec583247a57a // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	gomodules.xyz/jsonpatch/v2 v2.5.0 // indirect
 	google.golang.org/api v0.317.0 // indirect
 	google.golang.org/genproto v0.0.0-20261130183617-828f6ef09496 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	gopkg.in/inf.v0 v0.9.1 // indirect
-	k8s.io/apiextensions-api v0.38.0 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20261014044854-ca3452a79603 // indirect
 	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab // indirect
