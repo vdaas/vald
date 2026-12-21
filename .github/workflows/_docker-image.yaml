@@ -232,6 +232,60 @@ jobs:
           alter_image_name: ${{ needs.prepare.outputs.alter_image_name }}
           primary_tag: ${{ needs.prepare.outputs.primary_tag }}
           extra_tags: ${{ needs.prepare.outputs.extra_tags }}
+      - name: Smoke-test ZVec on ARM64
+        if: ${{ inputs.target == 'agent' && matrix.arch == 'arm64' }}
+        env:
+          IMAGE_REF: ${{ needs.prepare.outputs.image_name }}:${{ needs.prepare.outputs.primary_tag }}-${{ matrix.arch }}
+        run: |
+          config="$(mktemp)"
+          container=""
+          cleanup() {
+            if [ -n "${container}" ]; then
+              docker rm --force "${container}" >/dev/null || true
+            fi
+            rm -f "${config}"
+          }
+          trap cleanup EXIT
+          cat > "${config}" <<'YAML'
+          algorithm: zvec
+          zvec:
+            dimension: 3
+            index_path: /tmp/zvec
+          logging:
+            level: info
+          server_config:
+            servers:
+              - name: grpc
+                grpc:
+                  connection_timeout: 10s
+                  interceptors: []
+                  max_header_list_size: 0
+                  max_concurrent_streams: 0
+                  max_receive_message_size: 0
+                  max_send_message_size: 0
+                  initial_window_size: 65535
+                  initial_conn_window_size: 65535
+                  keepalive:
+                    time: 10s
+                    timeout: 3s
+                    max_conn_age: 60s
+          YAML
+          chmod 644 "${config}"
+          container="$(docker run --detach --memory 256m --tmpfs /tmp:rw,mode=1777 \
+            --mount "type=bind,src=${config},dst=/etc/server/config.yaml,readonly" "${IMAGE_REF}")"
+          address="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${container}")"
+          for ((attempt = 0; attempt < 30; attempt++)); do
+            if [ -n "${address}" ] && (exec 3<>"/dev/tcp/${address}/8081") 2>/dev/null; then
+              exit 0
+            fi
+            if [ "$(docker inspect --format '{{.State.Running}}' "${container}")" != true ]; then
+              break
+            fi
+            sleep 1
+          done
+          docker logs "${container}"
+          echo "::error::ZVec did not start listening on ARM64."
+          exit 1
   scan:
     timeout-minutes: 60
     permissions:
