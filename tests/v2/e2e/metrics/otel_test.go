@@ -59,10 +59,11 @@ func (nanDigest) Quantile(float64) float64 {
 	return math.NaN()
 }
 
-// collectOTEL registers NewOTELMetrics(c) on an SDK meter and returns the collected value per instrument name.
+// collectOTEL registers NewOTELMetrics(c) on an SDK meter and returns the collected gauge values,
+// the collected counter values as exact int64 values, and the metric descriptors per instrument name.
 func collectOTEL(
 	ctx context.Context, t *testing.T, c Collector,
-) (map[string]float64, map[string]metricdata.Metrics, error) {
+) (map[string]float64, map[string]int64, map[string]metricdata.Metrics, error) {
 	t.Helper()
 	reader := metric.NewManualReader()
 	mp := metric.NewMeterProvider(metric.WithReader(reader))
@@ -73,14 +74,15 @@ func collectOTEL(
 	}()
 
 	if err := NewOTELMetrics(c).Register(mp.Meter("test")); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var rm metricdata.ResourceMetrics
 	if err := reader.Collect(ctx, &rm); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	vals := make(map[string]float64)
+	counters := make(map[string]int64)
 	ms := make(map[string]metricdata.Metrics)
 	for _, sm := range rm.ScopeMetrics {
 		for _, m := range sm.Metrics {
@@ -88,20 +90,20 @@ func collectOTEL(
 			switch d := m.Data.(type) {
 			case metricdata.Sum[int64]:
 				if len(d.DataPoints) != 1 {
-					return nil, nil, errors.Errorf("%s: got %d data points, want 1", m.Name, len(d.DataPoints))
+					return nil, nil, nil, errors.Errorf("%s: got %d data points, want 1", m.Name, len(d.DataPoints))
 				}
-				vals[m.Name] = float64(d.DataPoints[0].Value)
+				counters[m.Name] = d.DataPoints[0].Value
 			case metricdata.Gauge[float64]:
 				if len(d.DataPoints) != 1 {
-					return nil, nil, errors.Errorf("%s: got %d data points, want 1", m.Name, len(d.DataPoints))
+					return nil, nil, nil, errors.Errorf("%s: got %d data points, want 1", m.Name, len(d.DataPoints))
 				}
 				vals[m.Name] = d.DataPoints[0].Value
 			default:
-				return nil, nil, errors.Errorf("%s: unexpected data type %T", m.Name, m.Data)
+				return nil, nil, nil, errors.Errorf("%s: unexpected data type %T", m.Name, m.Data)
 			}
 		}
 	}
-	return vals, ms, nil
+	return vals, counters, ms, nil
 }
 
 func newRecordedCollector(
@@ -127,7 +129,9 @@ func newRecordedCollector(
 
 // otelWant is the expected outcome of registering an OTEL adapter.
 type otelWant struct {
-	vals map[string]float64
+	// vals are the expected gauge values; counters are the expected counter values, compared exactly.
+	vals     map[string]float64
+	counters map[string]int64
 	// names that must be reported; nil means allNames.
 	names []string
 }
@@ -153,7 +157,7 @@ func runOTELCases(t *testing.T, tests []otelCase) {
 			t.Parallel()
 			ctx := t.Context()
 
-			vals, _, err := collectOTEL(ctx, t, tc.collector(ctx, t))
+			vals, counters, _, err := collectOTEL(ctx, t, tc.collector(ctx, t))
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -162,12 +166,24 @@ func runOTELCases(t *testing.T, tests []otelCase) {
 			if names == nil {
 				names = allNames
 			}
-			if len(vals) != len(names) {
-				t.Errorf("got %d instruments %v, want %d %v", len(vals), vals, len(names), names)
+			if len(vals)+len(counters) != len(names) {
+				t.Errorf("got %d instruments %v %v, want %d %v", len(vals)+len(counters), counters, vals, len(names), names)
 			}
 			for _, n := range names {
-				if _, ok := vals[n]; !ok {
+				_, isGauge := vals[n]
+				_, isCounter := counters[n]
+				if !isGauge && !isCounter {
 					t.Errorf("instrument %q is not reported", n)
+				}
+			}
+			for n, w := range tc.want.counters {
+				got, ok := counters[n]
+				if !ok {
+					t.Errorf("counter %q is not reported", n)
+					continue
+				}
+				if got != w {
+					t.Errorf("%s: got %d, want %d", n, got, w)
 				}
 			}
 			for n, w := range tc.want.vals {
@@ -194,7 +210,7 @@ func TestOTELMetrics_Register(t *testing.T) {
 				t.Helper()
 				return newRecordedCollector(ctx, t, 10, 3, 5*time.Millisecond, time.Millisecond)
 			},
-			want: otelWant{vals: map[string]float64{
+			want: otelWant{counters: map[string]int64{
 				otelTotalRequests: 10,
 				otelTotalErrors:   3,
 			}},
@@ -263,9 +279,9 @@ func TestOTELMetrics_Register(t *testing.T) {
 			},
 			want: otelWant{
 				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
-					otelTotalRequests: float64(math.MaxInt64),
-					otelTotalErrors:   float64(math.MaxInt64),
+				counters: map[string]int64{
+					otelTotalRequests: math.MaxInt64,
+					otelTotalErrors:   math.MaxInt64,
 				},
 			},
 		},
@@ -276,8 +292,8 @@ func TestOTELMetrics_Register(t *testing.T) {
 			},
 			want: otelWant{
 				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
-					otelTotalRequests: float64(math.MaxInt64),
+				counters: map[string]int64{
+					otelTotalRequests: math.MaxInt64,
 					otelTotalErrors:   1,
 				},
 			},
@@ -328,11 +344,9 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 				}}
 			},
 			want: otelWant{
-				names: []string{otelTotalRequests, otelTotalErrors, otelQueueWaitMax},
-				vals: map[string]float64{
-					otelTotalRequests: 1,
-					otelQueueWaitMax:  2,
-				},
+				names:    []string{otelTotalRequests, otelTotalErrors, otelQueueWaitMax},
+				counters: map[string]int64{otelTotalRequests: 1},
+				vals:     map[string]float64{otelQueueWaitMax: 2},
 			},
 		},
 		{
@@ -345,8 +359,8 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 				}}
 			},
 			want: otelWant{
-				names: []string{otelTotalRequests, otelTotalErrors},
-				vals:  map[string]float64{otelTotalRequests: 1},
+				names:    []string{otelTotalRequests, otelTotalErrors},
+				counters: map[string]int64{otelTotalRequests: 1},
 			},
 		},
 		{
@@ -365,8 +379,8 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 				}}
 			},
 			want: otelWant{
-				names: []string{otelTotalRequests, otelTotalErrors},
-				vals:  map[string]float64{otelTotalRequests: 0, otelTotalErrors: 0},
+				names:    []string{otelTotalRequests, otelTotalErrors},
+				counters: map[string]int64{otelTotalRequests: 0, otelTotalErrors: 0},
 			},
 		},
 		{
@@ -381,7 +395,7 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 			},
 			want: otelWant{
 				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
+				counters: map[string]int64{
 					otelTotalRequests: 0,
 					otelTotalErrors:   0,
 				},
@@ -394,7 +408,7 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 			},
 			want: otelWant{
 				names: []string{otelTotalRequests, otelTotalErrors},
-				vals: map[string]float64{
+				counters: map[string]int64{
 					otelTotalRequests: 7,
 					otelTotalErrors:   2,
 				},
@@ -416,7 +430,7 @@ func TestOTELMetrics_Instruments(t *testing.T) {
 	t.Parallel()
 
 	c := newRecordedCollector(t.Context(), t, 3, 1, time.Millisecond, time.Millisecond)
-	_, ms, err := collectOTEL(t.Context(), t, c)
+	_, _, ms, err := collectOTEL(t.Context(), t, c)
 	if err != nil {
 		t.Fatal(err)
 	}
