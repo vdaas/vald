@@ -87,6 +87,7 @@ jobs:
         env:
           CHANNELS_JSON: ${{ inputs.channels_json }}
           LABEL_PREFIX: ${{ inputs.label_prefix }}
+          E2E_MODE: ${{ inputs.mode }}
         with:
           result-encoding: string
           # TODO: Fix the issue the readreplica returns 0 indices and add this case
@@ -112,6 +113,11 @@ jobs:
               { scenario: "stream_crud", deployment: "helm-chart", cluster: "k3d", environment: "partition" },
               { scenario: "stream_crud", deployment: "helm-chart", cluster: "k3d", environment: "bandwidth" }
             ];
+            if (process.env.E2E_MODE === "standard") {
+              for (const scenario of ["unary_crud", "stream_crud", "multi_crud", "zvec_metadata_filter"]) {
+                baseInclude.push({ scenario, deployment: "helm-chart", cluster: "k3d", environment: "zvec" });
+              }
+            }
 
             const channels = JSON.parse(process.env.CHANNELS_JSON || "[]");
             const prefix = process.env.LABEL_PREFIX || "";
@@ -223,15 +229,17 @@ jobs:
           done
   detect-image-tags:
     if: ${{ inputs.mode != 'daily' }}
-    timeout-minutes: ${{ (inputs.mode == 'main' || startsWith(github.ref, 'refs/tags/')) && 90 || 15 }}
+    timeout-minutes: ${{ (inputs.mode == 'main' || startsWith(github.ref, 'refs/tags/')) && 90 || 25 }}
     permissions:
       contents: read
     runs-on: ${{ (inputs.mode == 'pr' || inputs.mode == 'main' || startsWith(github.ref, 'refs/tags/')) && 'ubuntu-latest' || 'ubuntu-slim' }}
+    needs: build-matrix
     env:
       SHARED_IMAGES: "vdaas/vald-agent-sidecar vdaas/vald-discoverer-k8s vdaas/vald-lb-gateway vdaas/vald-filter-gateway vdaas/vald-mirror-gateway vdaas/vald-manager-index vdaas/vald-index-operator vdaas/vald-readreplica-rotate vdaas/vald-index-correction vdaas/vald-index-creation vdaas/vald-index-deletion"
       STANDARD_WAIT_IMAGES: "vdaas/vald-agent-ngt vdaas/vald-agent-faiss vdaas/vald-agent-sidecar vdaas/vald-discoverer-k8s vdaas/vald-lb-gateway vdaas/vald-filter-gateway vdaas/vald-mirror-gateway vdaas/vald-manager-index vdaas/vald-index-operator vdaas/vald-readreplica-rotate"
       NGT_IMAGE: "vdaas/vald-agent-ngt"
       FAISS_IMAGE: "vdaas/vald-agent-faiss"
+      ZVEC_IMAGE: "vdaas/vald-agent"
       OPERATOR_IMAGE: "vdaas/vald-helm-operator"
     outputs:
       commit_tag: ${{ steps.commit_tag.outputs.tag }}
@@ -241,6 +249,8 @@ jobs:
       ngt_image_tags: ${{ inputs.mode == 'pr' && steps.pr_images.outputs.ngt_image_tags || steps.ngt.outputs.IMAGE_TAGS }}
       faiss_helm_extra_options: ${{ inputs.mode == 'pr' && steps.pr_images.outputs.faiss_helm_extra_options || steps.faiss.outputs.HELM_EXTRA_OPTIONS }}
       faiss_image_tags: ${{ inputs.mode == 'pr' && steps.pr_images.outputs.faiss_image_tags || steps.faiss.outputs.IMAGE_TAGS }}
+      zvec_helm_extra_options: ${{ steps.zvec_pr.outputs.HELM_EXTRA_OPTIONS || steps.zvec.outputs.HELM_EXTRA_OPTIONS }}
+      zvec_image_tags: ${{ steps.zvec_pr.outputs.IMAGE_TAGS || steps.zvec.outputs.IMAGE_TAGS }}
       operator_helm_extra_options: ${{ inputs.mode == 'pr' && steps.pr_images.outputs.operator_helm_extra_options || steps.operator.outputs.HELM_EXTRA_OPTIONS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -291,6 +301,44 @@ jobs:
         with:
           tags: ${{ steps.determine_tag_name.outputs.TAGS }}
           images: ${{ env.OPERATOR_IMAGE }}
+      - name: Wait for the released ZVec image
+        if: ${{ inputs.mode == 'standard' && contains(fromJSON(needs.build-matrix.outputs.result).include.*.environment, 'zvec') && startsWith(github.ref, 'refs/tags/') }}
+        uses: ./.github/actions/wait-for-docker-image
+        with:
+          images: ${{ env.ZVEC_IMAGE }}
+          tag: ${{ github.ref_name }}
+          poll_interval: "15"
+          timeout_minutes: "18"
+      - name: Resolve the ZVec image for the PR head
+        if: ${{ inputs.mode == 'standard' && contains(fromJSON(needs.build-matrix.outputs.result).include.*.environment, 'zvec') && github.event_name == 'pull_request' }}
+        id: zvec_pr
+        env:
+          PR_TAG: pr-${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          deadline=$((SECONDS + 18 * 60))
+          image="docker.io/${ZVEC_IMAGE}:${PR_TAG}"
+          while [ "${SECONDS}" -lt "${deadline}" ]; do
+            if manifest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest}}' 2>/dev/null)" &&
+              digest="$(jq -er '.digest' <<< "${manifest}")" &&
+              config="$(docker buildx imagetools inspect "docker.io/${ZVEC_IMAGE}@${digest}" --format '{{json .Image}}' 2>/dev/null)" &&
+              revision="$(jq -er '[.. | objects | (.Labels? // {}) | .["org.opencontainers.image.revision"]? // empty] | first' <<< "${config}")" &&
+              [ "${revision}" = "${PR_HEAD_SHA}" ]; then
+              echo "HELM_EXTRA_OPTIONS=--set agent.image.tag=${PR_TAG}@${digest}" >> "${GITHUB_OUTPUT}"
+              echo "IMAGE_TAGS=agent.image.tag=\"${PR_TAG}@${digest}\"" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::${image} was not published for ${PR_HEAD_SHA} before the timeout."
+          exit 1
+      - name: Detect ZVec agent image tag
+        if: ${{ inputs.mode == 'standard' && contains(fromJSON(needs.build-matrix.outputs.result).include.*.environment, 'zvec') && github.event_name != 'pull_request' }}
+        id: zvec
+        uses: ./.github/actions/detect-docker-image-tags
+        with:
+          tags: ${{ steps.determine_tag_name.outputs.TAGS }}
+          images: ${{ env.ZVEC_IMAGE }}
       - name: Resolve and verify PR benchmark images
         id: pr_images
         if: ${{ inputs.mode == 'pr' }}
@@ -525,6 +573,8 @@ jobs:
           NGT_IMAGE_TAGS: ${{ needs.detect-image-tags.outputs.ngt_image_tags }}
           FAISS_HELM_EXTRA_OPTIONS: ${{ needs.detect-image-tags.outputs.faiss_helm_extra_options }}
           FAISS_IMAGE_TAGS: ${{ needs.detect-image-tags.outputs.faiss_image_tags }}
+          ZVEC_HELM_EXTRA_OPTIONS: ${{ needs.detect-image-tags.outputs.zvec_helm_extra_options }}
+          ZVEC_IMAGE_TAGS: ${{ needs.detect-image-tags.outputs.zvec_image_tags }}
           OPERATOR_SETUP_HELM_EXTRA_OPTIONS: ${{ needs.detect-image-tags.outputs.operator_helm_extra_options }}
         run: |
           version_override=""
@@ -544,6 +594,13 @@ jobs:
             if [ "${ENVIRONMENT}" = "faiss" ]; then
               extra_opts="${FAISS_HELM_EXTRA_OPTIONS} ${SHARED_HELM_EXTRA_OPTIONS}"
               image_tags="${FAISS_IMAGE_TAGS} ${SHARED_IMAGE_TAGS}"
+            elif [ "${ENVIRONMENT}" = "zvec" ]; then
+              if [ -z "${ZVEC_IMAGE_TAGS}" ]; then
+                echo "::error::No ZVec image tag resolved for this run."
+                exit 1
+              fi
+              extra_opts="${ZVEC_HELM_EXTRA_OPTIONS} ${SHARED_HELM_EXTRA_OPTIONS}"
+              image_tags="${ZVEC_IMAGE_TAGS} ${SHARED_IMAGE_TAGS}"
             else
               extra_opts="${NGT_HELM_EXTRA_OPTIONS} ${SHARED_HELM_EXTRA_OPTIONS}"
               image_tags="${NGT_IMAGE_TAGS} ${SHARED_IMAGE_TAGS}"
@@ -556,6 +613,8 @@ jobs:
           fi
           if [ "${ENVIRONMENT}" = "faiss" ]; then
             extra_opts="${extra_opts} --set agent.image.repository=vdaas/vald-agent-faiss"
+          elif [ "${ENVIRONMENT}" = "zvec" ]; then
+            extra_opts="${extra_opts} --set agent.image.repository=vdaas/vald-agent"
           fi
 
           extra_opts="$(echo "${extra_opts}" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"

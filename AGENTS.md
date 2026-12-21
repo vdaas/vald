@@ -167,6 +167,7 @@ from every call site.
 
 ### GitHub Actions
 
+- **Zvec E2E:** Add scenarios in `.github/workflows/_e2e-v2.yaml` and select Helm values in `.github/actions/e2e-run-scenario/action.yaml`. For PR runs, verify the agent image revision against the PR head and deploy the verified digest.
 - **Security:** Pin external actions to full commit SHAs with a version comment (no mutable tag references). Set `permissions` to the least privilege.
 
 ---

@@ -26,7 +26,7 @@ inputs:
     description: "Kubernetes cluster type (k3d, kind, or k0s)"
     required: true
   environment:
-    description: "Scenario environment (null, faiss, management, mirror, profile, failure, kill, partition, bandwidth)"
+    description: "Scenario environment (null, faiss, zvec, management, mirror, profile, failure, kill, partition, bandwidth)"
     required: true
   dataset:
     description: "Benchmark dataset filename under hack/benchmark/assets/dataset"
@@ -100,12 +100,10 @@ runs:
       if: ${{ inputs.deployment == 'helm-chart' && inputs.environment != 'mirror' && inputs.scenario != 'readreplica' }}
       uses: ./.github/actions/e2e-deploy-vald
       with:
-        # The FAISS scenario needs the Agent image switched from the
-        # default vdaas/vald-agent-ngt to vdaas/vald-agent-faiss; callers
-        # append that override last so it wins over k8s/vald/manifests' own
-        # `--set agent.image.repository=...-agent-ngt`.
+        # FAISS and ZVec callers override the default NGT image through Helm options.
         helm_extra_options: ${{ steps.opts.outputs.helm_extra_options }}
-        values: .github/helm/values/values-${{ (inputs.environment == 'profile' || inputs.environment == 'faiss') && inputs.environment || 'lb' }}.yaml
+        values: .github/helm/values/values-${{ contains(fromJSON('["profile","faiss","zvec"]'), inputs.environment) && inputs.environment || 'lb' }}.yaml
+        wait_for_timeout: ${{ inputs.environment == 'zvec' && '600s' || '6000s' }}
         wait_for_selector: "app=vald-lb-gateway"
     - name: Deploy Vald Read Replica
       if: ${{ inputs.scenario == 'readreplica' }}
