@@ -605,7 +605,7 @@ func (t *shardedTDigest) Merge(other TDigest) error {
 	if t == o {
 		return nil
 	}
-	return mergeShards[TDigest](t.shards, o.shards)
+	return mergeShards(t.shards, o.shards)
 }
 
 // Merge merges another t-digest shard into this one.

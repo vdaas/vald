@@ -1,6 +1,6 @@
 module github.com/vdaas/vald
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go => buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
@@ -57,7 +57,7 @@ replace (
 	go.uber.org/ratelimit => go.uber.org/ratelimit v0.3.1
 	go.uber.org/zap => go.uber.org/zap v1.28.0
 	gocloud.dev => gocloud.dev v0.49.0
-	golang.org/x/net => golang.org/x/net v0.63.0
+	golang.org/x/net => golang.org/x/net v0.64.0
 	golang.org/x/oauth2 => golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync => golang.org/x/sync v0.25.0
 	golang.org/x/sys => golang.org/x/sys v0.50.0
@@ -136,7 +136,7 @@ require (
 	go.uber.org/ratelimit v0.0.0-00010101000000-000000000000
 	go.uber.org/zap v1.28.0
 	gocloud.dev v0.0.0-00010101000000-000000000000
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
@@ -251,7 +251,7 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20240213143201-ec583247a57a // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

@@ -1,12 +1,12 @@
 module github.com/vdaas/vald/example/client
 
-go 1.27.4
+go 1.27.5
 
 replace (
 	github.com/kpango/fuid => github.com/kpango/fuid v0.0.0-20221203053508-503b5ad89aa1
 	github.com/kpango/glg => github.com/kpango/glg v1.6.15
 	github.com/vdaas/vald-client-go => github.com/vdaas/vald-client-go v1.8.1
-	golang.org/x/net => golang.org/x/net v0.63.0
+	golang.org/x/net => golang.org/x/net v0.64.0
 	gonum.org/v1/hdf5 => gonum.org/v1/hdf5 v0.0.0-20210714002203-8c5d23bc6946
 	google.golang.org/grpc => google.golang.org/grpc v1.85.0
 )

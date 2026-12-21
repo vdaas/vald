@@ -30,7 +30,8 @@ func TestSlot_Record_And_Reset(t *testing.T) {
 		win uint64
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, rs []record) (Slot, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, rs []record) (Slot, error) {
+		t.Helper()
 		// Using real histograms/exemplars to fully test integration
 		h, err := NewHistogram(WithHistogramNumBuckets(10))
 		if err != nil {
@@ -56,7 +57,8 @@ func TestSlot_Record_And_Reset(t *testing.T) {
 					win: 0,
 				},
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+			CheckFunc: func(t *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -82,7 +84,8 @@ func TestSlot_Record_And_Reset(t *testing.T) {
 					win: 1,
 				},
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+			CheckFunc: func(t *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -108,7 +111,8 @@ func TestSlot_Merge(t *testing.T) {
 		s2Init func(*slot)
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (Slot, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Slot, error) {
+		t.Helper()
 		s1 := newSlot(1, nil, nil, nil).(*slot)
 		if args.s1Init != nil {
 			args.s1Init(s1)
@@ -136,7 +140,8 @@ func TestSlot_Merge(t *testing.T) {
 					s.updatedNS.Store(200)
 				},
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+			CheckFunc: func(t *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -226,7 +231,8 @@ func TestSlot_Concurrent_Record(t *testing.T) {
 		loops   int
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (Slot, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Slot, error) {
+		t.Helper()
 		s := newSlot(0, nil, nil, nil)
 		var wg sync.WaitGroup
 		start := time.Now()
@@ -253,7 +259,8 @@ func TestSlot_Concurrent_Record(t *testing.T) {
 				workers: 10,
 				loops:   100,
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+			CheckFunc: func(t *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -266,7 +273,8 @@ func TestSlot_Concurrent_Record(t *testing.T) {
 }
 
 func TestSlot_Clone(t *testing.T) {
-	if err := test.Run(t.Context(), t, func(tt *testing.T, total uint64) (Slot, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, total uint64) (Slot, error) {
+		t.Helper()
 		s1 := newSlot(1, nil, nil, nil).(*slot)
 		s1.Total.Store(total)
 		s2 := s1.Clone()
@@ -277,7 +285,8 @@ func TestSlot_Clone(t *testing.T) {
 		{
 			Name: "clone independence",
 			Args: 10,
-			CheckFunc: func(tt *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+			CheckFunc: func(t *testing.T, want test.Result[Slot], got test.Result[Slot]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
