@@ -309,7 +309,7 @@ jobs:
           tag: ${{ github.ref_name }}
           poll_interval: "15"
           timeout_minutes: "18"
-      - name: Resolve the ZVec image for the PR head
+      - name: Resolve the ZVec agent and LB gateway images for the PR head
         if: ${{ inputs.mode == 'standard' && contains(fromJSON(needs.build-matrix.outputs.result).include.*.environment, 'zvec') && github.event_name == 'pull_request' }}
         id: zvec_pr
         env:
@@ -317,21 +317,27 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           deadline=$((SECONDS + 18 * 60))
-          image="docker.io/${ZVEC_IMAGE}:${PR_TAG}"
-          while [ "${SECONDS}" -lt "${deadline}" ]; do
-            if manifest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest}}' 2>/dev/null)" &&
-              digest="$(jq -er '.digest' <<< "${manifest}")" &&
-              config="$(docker buildx imagetools inspect "docker.io/${ZVEC_IMAGE}@${digest}" --format '{{json .Image}}' 2>/dev/null)" &&
-              revision="$(jq -er '[.. | objects | (.Labels? // {}) | .["org.opencontainers.image.revision"]? // empty] | first' <<< "${config}")" &&
-              [ "${revision}" = "${PR_HEAD_SHA}" ]; then
-              echo "HELM_EXTRA_OPTIONS=--set agent.image.tag=${PR_TAG}@${digest}" >> "${GITHUB_OUTPUT}"
-              echo "IMAGE_TAGS=agent.image.tag=\"${PR_TAG}@${digest}\"" >> "${GITHUB_OUTPUT}"
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "::error::${image} was not published for ${PR_HEAD_SHA} before the timeout."
-          exit 1
+          resolve_pr_image() {
+            local repository="docker.io/$1"
+            local manifest digest config revision
+            while [ "${SECONDS}" -lt "${deadline}" ]; do
+              if manifest="$(docker buildx imagetools inspect "${repository}:${PR_TAG}" --format '{{json .Manifest}}' 2>/dev/null)" &&
+                digest="$(jq -er '.digest' <<< "${manifest}")" &&
+                config="$(docker buildx imagetools inspect "${repository}@${digest}" --format '{{json .Image}}' 2>/dev/null)" &&
+                revision="$(jq -er '[.. | objects | (.Labels? // {}) | .["org.opencontainers.image.revision"]? // empty] | first' <<< "${config}")" &&
+                [ "${revision}" = "${PR_HEAD_SHA}" ]; then
+                printf '%s@%s\n' "${PR_TAG}" "${digest}"
+                return
+              fi
+              sleep 15
+            done
+            echo "::error::${repository}:${PR_TAG} was not published for ${PR_HEAD_SHA} before the timeout." >&2
+            return 1
+          }
+          agent_tag="$(resolve_pr_image "${ZVEC_IMAGE}")"
+          gateway_tag="$(resolve_pr_image vdaas/vald-lb-gateway)"
+          echo "HELM_EXTRA_OPTIONS=--set agent.image.tag=${agent_tag} --set gateway.lb.image.tag=${gateway_tag}" >> "${GITHUB_OUTPUT}"
+          echo "IMAGE_TAGS=agent.image.tag=\"${agent_tag}\" gateway.lb.image.tag=\"${gateway_tag}\"" >> "${GITHUB_OUTPUT}"
       - name: Detect ZVec agent image tag
         if: ${{ inputs.mode == 'standard' && contains(fromJSON(needs.build-matrix.outputs.result).include.*.environment, 'zvec') && github.event_name != 'pull_request' }}
         id: zvec
@@ -599,8 +605,8 @@ jobs:
                 echo "::error::No ZVec image tag resolved for this run."
                 exit 1
               fi
-              extra_opts="${ZVEC_HELM_EXTRA_OPTIONS} ${SHARED_HELM_EXTRA_OPTIONS}"
-              image_tags="${ZVEC_IMAGE_TAGS} ${SHARED_IMAGE_TAGS}"
+              extra_opts="${SHARED_HELM_EXTRA_OPTIONS} ${ZVEC_HELM_EXTRA_OPTIONS}"
+              image_tags="${SHARED_IMAGE_TAGS} ${ZVEC_IMAGE_TAGS}"
             else
               extra_opts="${NGT_HELM_EXTRA_OPTIONS} ${SHARED_HELM_EXTRA_OPTIONS}"
               image_tags="${NGT_IMAGE_TAGS} ${SHARED_IMAGE_TAGS}"
