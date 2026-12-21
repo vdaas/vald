@@ -79,6 +79,9 @@ func FuzzDecompressAndRoundTrip(f *testing.F) {
 				if len(got) != len(vec) {
 					t.Fatalf("roundtrip len mismatch: got %d, want %d", len(got), len(vec))
 				}
+				if !slices.Equal(got, vec) {
+					t.Fatalf("%T roundtrip values mismatch: got %v, want %v", c, got, vec)
+				}
 				if len(compressed) > 1 {
 					cut := len(compressed) / 2
 					_, _ = c.DecompressVector(compressed[:cut])
