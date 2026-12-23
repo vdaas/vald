@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//nolint:gosec // strings.Builder writes never return a non-nil error, so G104 is a false positive for every sb.Write* call in this file.
 package metrics
 
 import (
@@ -138,7 +139,10 @@ func (p *SnapshotPresenter) renderErrorDetails(sb *strings.Builder) {
 	sb.WriteString("\n--- Error Details ---\n")
 	// Sort for stable output
 	for _, msg := range slices.Sorted(maps.Keys(s.ErrorDetails)) {
-		sb.WriteString("\t- " + msg + ":\t" + strconv.FormatUint(s.ErrorDetails[msg], 10))
+		sb.WriteString("\t- ")
+		sb.WriteString(msg)
+		sb.WriteString(":\t")
+		sb.WriteString(strconv.FormatUint(s.ErrorDetails[msg], 10))
 		sb.WriteByte('\n')
 	}
 }

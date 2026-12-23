@@ -33,6 +33,17 @@ const (
 	defaultTailSegments = 10
 	defaultNumShards    = 16
 	defaultInterval     = 10 * 1e6 // 10ms
+
+	// bodyBucketCount is the number of buckets targeted for the body of the distribution.
+	bodyBucketCount = 20.0
+
+	// decimalBase is the base used to snap bucket intervals to 1/2/5/10 * 10^n.
+	decimalBase = 10
+
+	// Upper bounds of the normalized (1 <= norm < 10) mantissa that snap to 1, 2 and 5 respectively.
+	snapToOneBelow  = 1.5
+	snapToTwoBelow  = 3.5
+	snapToFiveBelow = 7.5
 )
 
 // histogram is a thread-safe, sharded histogram that uses dynamic bucketing.
@@ -300,7 +311,16 @@ func (sh *shardedHistogram) Snapshot() *HistogramSnapshot {
 		return snap
 	}
 
-	merged := sh.shards[0].Clone().(*histogram)
+	cloned := sh.shards[0].Clone()
+	merged, ok := cloned.(*histogram)
+	if !ok {
+		// (*histogram).Clone always returns *histogram, so this is unreachable in practice.
+		log.Errorf("unexpected histogram clone type %T, returning an empty snapshot", cloned)
+		snap := GetHistogramSnapshot()
+		snap.Min = math.Inf(1)
+		snap.Max = math.Inf(-1)
+		return snap
+	}
 	for i := 1; i < len(sh.shards); i++ {
 		if err := merged.mergeHistogram(sh.shards[i]); err != nil {
 			log.Errorf("failed to merge histogram shard %d into snapshot: %v", i, err)
@@ -401,7 +421,7 @@ func (h *histogram) Snapshot() *HistogramSnapshot {
 
 // calculateBucketBoundaries determines the optimal bucket boundaries based on the distribution.
 func calculateBucketBoundaries(digest TDigest, minVal, maxVal float64, dst []float64) []float64 {
-	p99 := digest.Quantile(0.99)
+	p99 := digest.Quantile(quantileP99)
 	if math.IsInf(maxVal, 0) {
 		maxVal = 0
 	}
@@ -411,7 +431,7 @@ func calculateBucketBoundaries(digest TDigest, minVal, maxVal float64, dst []flo
 
 	// Automatic Interval Calculation
 	// Determine scale from P90 (or P99/Max if P90 is 0)
-	scaleVal := digest.Quantile(0.90)
+	scaleVal := digest.Quantile(quantileP90)
 	if scaleVal <= 0 {
 		scaleVal = p99
 	}
@@ -422,8 +442,8 @@ func calculateBucketBoundaries(digest TDigest, minVal, maxVal float64, dst []flo
 	interval := float64(defaultInterval) // Default 10ms
 
 	// Check lower quantiles to detect microsecond-level distributions
-	p01 := digest.Quantile(0.01)
-	p05 := digest.Quantile(0.05)
+	p01 := digest.Quantile(quantileP01)
+	p05 := digest.Quantile(quantileP05)
 
 	// If a significant portion of requests are very fast (e.g., < 1ms), reduce interval.
 	// 1ms = 1e6 ns.
@@ -436,7 +456,7 @@ func calculateBucketBoundaries(digest TDigest, minVal, maxVal float64, dst []flo
 		}
 	} else if scaleVal > 0 {
 		// Target ~20 buckets for the body
-		targetRes := scaleVal / 20.0
+		targetRes := scaleVal / bodyBucketCount
 		if targetRes < 1.0 {
 			targetRes = 1.0
 		}
@@ -784,15 +804,15 @@ func snapInterval(val float64) float64 {
 	if val <= 0 {
 		return 1.0
 	}
-	mag := math.Pow(10, math.Floor(math.Log10(val)))
+	mag := math.Pow(decimalBase, math.Floor(math.Log10(val)))
 	norm := val / mag
 
 	var snapped float64
-	if norm < 1.5 {
+	if norm < snapToOneBelow {
 		snapped = 1.0
-	} else if norm < 3.5 {
+	} else if norm < snapToTwoBelow {
 		snapped = 2.0
-	} else if norm < 7.5 {
+	} else if norm < snapToFiveBelow {
 		snapped = 5.0
 	} else {
 		snapped = 10.0

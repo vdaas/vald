@@ -31,6 +31,7 @@ func TestNewHistogram(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Histogram, error) {
+		t.Helper()
 		return NewHistogram(args.opts...)
 	}, []test.Case[Histogram, args]{
 		{
@@ -72,6 +73,7 @@ func TestHistogram_Record_And_Snapshot(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*HistogramSnapshot, error) {
+		t.Helper()
 		h, err := NewHistogram(args.opts...)
 		if err != nil {
 			return nil, err
@@ -224,6 +226,7 @@ func TestHistogram_Merge(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*HistogramSnapshot, error) {
+		t.Helper()
 		h1, err := NewHistogram(args.h1Opts...)
 		if err != nil {
 			return nil, err
@@ -318,6 +321,7 @@ func TestHistogram_Concurrent(t *testing.T) {
 		count int
 	}
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*HistogramSnapshot, error) {
+		t.Helper()
 		h, err := NewHistogram(
 			WithHistogramMin(1),
 			WithHistogramGrowth(2),
@@ -365,6 +369,7 @@ func TestHistogram_Clone(t *testing.T) {
 		records []float64
 	}
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*HistogramSnapshot, error) {
+		t.Helper()
 		h, err := NewHistogram(args.opts...)
 		if err != nil {
 			return nil, err

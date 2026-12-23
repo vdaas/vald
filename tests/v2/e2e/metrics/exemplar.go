@@ -174,6 +174,12 @@ func (se *shardedExemplar) Offer(latency time.Duration, requestID string, err er
 	se.shards[shardIdx].Offer(latency, requestID, err, msg)
 }
 
+// slowestFull reports whether the slowest heap holds at least k items.
+// A negative k is never considered full (previously its uint64 conversion wrapped to a huge value).
+func (e *exemplar) slowestFull() bool {
+	return e.k >= 0 && e.storedCount.Load() >= uint64(e.k)
+}
+
 // Offer adds a request to the exemplar.
 func (e *exemplar) Offer(latency time.Duration, requestID string, err error, msg string) {
 	latInt := int64(latency)
@@ -182,7 +188,7 @@ func (e *exemplar) Offer(latency time.Duration, requestID string, err error, msg
 	// Check if we have enough samples in the slowest heap.
 	// If not, force slow path to populate the heap.
 	// storedCount tracks the number of items in the slowest heap.
-	if e.storedCount.Load() >= uint64(e.k) {
+	if e.slowestFull() {
 		// Fast path check to avoid locking for requests that are neither slowest nor fastest.
 		// This is an optimistic check. Race conditions are handled by the lock below.
 		minLat := e.minLatency.Load()
@@ -222,7 +228,7 @@ func (e *exemplar) Offer(latency time.Duration, requestID string, err error, msg
 	defer e.mu.Unlock()
 
 	// Double Check (Check 2): Re-read atomic values after acquiring lock
-	if !isError && e.storedCount.Load() >= uint64(e.k) {
+	if !isError && e.slowestFull() {
 		minLat := e.minLatency.Load()
 		maxLat := e.maxLatency.Load()
 		if latInt <= minLat && latInt >= maxLat {

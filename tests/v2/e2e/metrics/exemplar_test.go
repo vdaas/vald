@@ -25,6 +25,13 @@ import (
 	"github.com/vdaas/vald/internal/test"
 )
 
+const (
+	testReqID1 = "req-1"
+	testReqID2 = "req-2"
+	testReqID3 = "req-3"
+	testReqID4 = "req-4"
+)
+
 func TestNewExemplar(t *testing.T) {
 	if err := test.Run(t.Context(), t, func(t *testing.T, opts []ExemplarOption) (Exemplar, error) {
 		t.Helper()
@@ -101,10 +108,10 @@ func TestExemplar_Offer(t *testing.T) {
 				// Use 1 shard to ensure deterministic "Top K" behavior when counts match capacity exactly
 				opts: []ExemplarOption{WithExemplarCapacity(3), WithExemplarNumShards(1)},
 				offers: []offer{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-3", latency: 50 * time.Millisecond},
-					{id: "req-4", latency: 300 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID3, latency: 50 * time.Millisecond},
+					{id: testReqID4, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
@@ -113,7 +120,7 @@ func TestExemplar_Offer(t *testing.T) {
 				if len(snap) != 3 {
 					return errors.Errorf("expected snapshot length 3, got %d", len(snap))
 				}
-				expectedIDs := []string{"req-4", "req-2", "req-1"}
+				expectedIDs := []string{testReqID4, testReqID2, testReqID1}
 				for i, id := range expectedIDs {
 					if snap[i].RequestID != id {
 						return errors.Errorf("expected snapshot[%d] ID %s, got %s", i, id, snap[i].RequestID)
@@ -127,13 +134,14 @@ func TestExemplar_Offer(t *testing.T) {
 			Args: args{
 				opts: []ExemplarOption{WithExemplarCapacity(3)},
 				offers: []offer{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-3", latency: 100 * time.Millisecond},
-					{id: "req-4", latency: 300 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID3, latency: 100 * time.Millisecond},
+					{id: testReqID4, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
+				t.Helper()
 				snap := got.Val
 				if len(snap) != 3 {
 					return errors.Errorf("expected snapshot length 3, got %d", len(snap))
@@ -147,6 +155,7 @@ func TestExemplar_Offer(t *testing.T) {
 				opts: []ExemplarOption{WithExemplarCapacity(3)},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
+				t.Helper()
 				snap := got.Val
 				if len(snap) != 0 {
 					return errors.Errorf("expected snapshot length 0, got %d", len(snap))
@@ -159,17 +168,18 @@ func TestExemplar_Offer(t *testing.T) {
 			Args: args{
 				opts: []ExemplarOption{WithExemplarCapacity(3), WithExemplarNumShards(1)},
 				offers: []offer{
-					{id: "req-2", latency: 200 * time.Millisecond},
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-3", latency: 300 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID3, latency: 300 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[[]*ExemplarItem], got test.Result[[]*ExemplarItem]) error {
+				t.Helper()
 				snap := got.Val
 				if len(snap) != 3 {
 					return errors.Errorf("expected snapshot length 3, got %d", len(snap))
 				}
-				expectedIDs := []string{"req-3", "req-2", "req-1"}
+				expectedIDs := []string{testReqID3, testReqID2, testReqID1}
 				for i, id := range expectedIDs {
 					if snap[i].RequestID != id {
 						return errors.Errorf("expected snapshot[%d] ID %s, got %s", i, id, snap[i].RequestID)
@@ -193,6 +203,7 @@ func TestExemplar_Reset(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Exemplar, error) {
+		t.Helper()
 		e, _ := NewExemplar(args.opts...)
 		for _, o := range args.offers {
 			e.Offer(o.latency, o.id, nil, "")
@@ -208,11 +219,12 @@ func TestExemplar_Reset(t *testing.T) {
 					id      string
 					latency time.Duration
 				}{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
+				t.Helper()
 				if got.Val == nil {
 					return errors.New("got nil exemplar")
 				}
@@ -238,6 +250,7 @@ func TestExemplar_Clone(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Exemplar, error) {
+		t.Helper()
 		e, _ := NewExemplar(args.opts...)
 		for _, o := range args.offers {
 			e.Offer(o.latency, o.id, nil, "")
@@ -252,11 +265,12 @@ func TestExemplar_Clone(t *testing.T) {
 					id      string
 					latency time.Duration
 				}{
-					{id: "req-1", latency: 100 * time.Millisecond},
-					{id: "req-2", latency: 200 * time.Millisecond},
+					{id: testReqID1, latency: 100 * time.Millisecond},
+					{id: testReqID2, latency: 200 * time.Millisecond},
 				},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
+				t.Helper()
 				if got.Val == nil {
 					return errors.New("got nil exemplar")
 				}
@@ -268,10 +282,10 @@ func TestExemplar_Clone(t *testing.T) {
 				hasReq1 := false
 				hasReq2 := false
 				for _, item := range snap {
-					if item.RequestID == "req-1" {
+					if item.RequestID == testReqID1 {
 						hasReq1 = true
 					}
-					if item.RequestID == "req-2" {
+					if item.RequestID == testReqID2 {
 						hasReq2 = true
 					}
 				}
@@ -294,6 +308,7 @@ func TestExemplar_Concurrent(t *testing.T) {
 	}
 
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Exemplar, error) {
+		t.Helper()
 		e, _ := NewExemplar(WithExemplarCapacity(args.capacity))
 		var wg sync.WaitGroup
 		for i := 0; i < args.workers; i++ {
@@ -316,6 +331,7 @@ func TestExemplar_Concurrent(t *testing.T) {
 				requestsPerWorker: 100,
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
+				t.Helper()
 				snap := got.Val.Snapshot()
 				if len(snap) != 10 {
 					return errors.Errorf("expected 10 exemplars, got %d", len(snap))
@@ -336,6 +352,7 @@ func TestExemplar_Race(t *testing.T) {
 	}
 	// This test verifies no race conditions when Offer and Snapshot are called concurrently.
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (Exemplar, error) {
+		t.Helper()
 		e, _ := NewExemplar(WithExemplarCapacity(args.capacity))
 		eg, _ := errgroup.New(t.Context())
 		for i := 0; i < args.workers; i++ {
@@ -357,6 +374,7 @@ func TestExemplar_Race(t *testing.T) {
 				requestsPerWorker: 100,
 			},
 			CheckFunc: func(t *testing.T, want test.Result[Exemplar], got test.Result[Exemplar]) error {
+				t.Helper()
 				return nil
 			},
 		},
@@ -416,6 +434,7 @@ func TestExemplar_Categories(t *testing.T) {
 		opts []ExemplarOption
 	}
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*ExemplarDetails, error) {
+		t.Helper()
 		e, _ := NewExemplar(args.opts...)
 
 		// Offer 5 items with varying latencies
@@ -439,6 +458,7 @@ func TestExemplar_Categories(t *testing.T) {
 				opts: []ExemplarOption{WithExemplarCapacity(3), WithExemplarNumShards(1)},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[*ExemplarDetails], got test.Result[*ExemplarDetails]) error {
+				t.Helper()
 				d := got.Val
 
 				// Slowest (Top 3 Max): 100 (fail), 90, 50
@@ -487,6 +507,7 @@ func TestExemplar_ProbabilisticSampling(t *testing.T) {
 		opts []ExemplarOption
 	}
 	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (*ExemplarDetails, error) {
+		t.Helper()
 		e, _ := NewExemplar(args.opts...)
 
 		// 1. Offer distinct Slowest/Fastest candidates.
@@ -513,6 +534,7 @@ func TestExemplar_ProbabilisticSampling(t *testing.T) {
 				opts: []ExemplarOption{WithExemplarCapacity(10), WithExemplarNumShards(1)},
 			},
 			CheckFunc: func(t *testing.T, want test.Result[*ExemplarDetails], got test.Result[*ExemplarDetails]) error {
+				t.Helper()
 				d := got.Val
 				if d == nil {
 					return errors.New("got nil details")
