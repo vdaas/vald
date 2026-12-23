@@ -98,6 +98,7 @@ func (s *server) Insert(
 				SkipStrictExistCheck: true,
 				Filters:              cfg.GetFilters(),
 				Timestamp:            ts,
+				Options:              cfg.GetOptions(),
 			},
 		}
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/vdaas/vald/internal/net/grpc/codes"
 	"github.com/vdaas/vald/internal/net/grpc/status"
 	"github.com/vdaas/vald/internal/sync/errgroup"
+	"google.golang.org/protobuf/types/known/anypb"
 )
 
 // Test_server_MultiInsert_joinedErrors pins the error MultiInsert returns now
@@ -471,6 +472,7 @@ func Test_server_Insert_doesNotMutateRequest(t *testing.T) {
 	t.Parallel()
 	const uuid = "uuid"
 	filters := &payload.Filter_Config{Targets: []*payload.Filter_Target{{Host: "filter", Port: 1}}}
+	options := []*anypb.Any{{TypeUrl: "type.googleapis.com/example.Options", Value: []byte{8, 1}}}
 	tests := []struct {
 		cfg        *payload.Insert_Config
 		wantFilter *payload.Filter_Config
@@ -478,9 +480,9 @@ func Test_server_Insert_doesNotMutateRequest(t *testing.T) {
 		wantTS     int64 // 0: any non-zero timestamp
 	}{
 		{name: "nil config (exist check runs)"},
-		{name: "skip check, no timestamp", cfg: &payload.Insert_Config{SkipStrictExistCheck: true, Filters: filters}, wantFilter: filters},
-		{name: "exist check requested, filters kept", cfg: &payload.Insert_Config{Filters: filters}, wantFilter: filters},
-		{name: "timestamp already set", cfg: &payload.Insert_Config{SkipStrictExistCheck: true, Timestamp: 7}, wantTS: 7},
+		{name: "skip check, no timestamp", cfg: &payload.Insert_Config{SkipStrictExistCheck: true, Filters: filters, Options: options}, wantFilter: filters},
+		{name: "exist check requested", cfg: &payload.Insert_Config{Filters: filters, Timestamp: 7, Options: options}, wantFilter: filters, wantTS: 7},
+		{name: "timestamp already set", cfg: &payload.Insert_Config{SkipStrictExistCheck: true, Timestamp: 7, Options: options}, wantTS: 7},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -524,6 +526,9 @@ func Test_server_Insert_doesNotMutateRequest(t *testing.T) {
 			}
 			if got.GetConfig().GetFilters() != test.wantFilter {
 				t.Errorf("forwarded filters = %v, want %v", got.GetConfig().GetFilters(), test.wantFilter)
+			}
+			if !slices.Equal(got.GetConfig().GetOptions(), test.cfg.GetOptions()) {
+				t.Errorf("forwarded options = %v, want %v", got.GetConfig().GetOptions(), test.cfg.GetOptions())
 			}
 		})
 	}
