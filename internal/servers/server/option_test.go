@@ -14,6 +14,9 @@
 package server
 
 import (
+	"context"
+	"math"
+	stdnet "net"
 	"net/http"
 	"reflect"
 	"testing"
@@ -25,6 +28,13 @@ import (
 	_ "github.com/vdaas/vald/internal/net/grpc/logger"
 	"github.com/vdaas/vald/internal/sync/errgroup"
 	"github.com/vdaas/vald/internal/tls"
+	ggrpc "google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 )
 
 func TestWithHost(t *testing.T) {
@@ -1219,6 +1229,9 @@ func TestWithGRPCMaxReceiveMessageSize(t *testing.T) {
 				if len(got.grpc.opts) != 1 {
 					return errors.New("invalid param was set")
 				}
+				if got.grpc.maxMsgSize != 1024 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
 				return nil
 			},
 		},
@@ -1232,6 +1245,66 @@ func TestWithGRPCMaxReceiveMessageSize(t *testing.T) {
 
 				if len(got.grpc.opts) != 1 {
 					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != math.MaxInt {
+					return errors.Errorf("-1 must be recorded as unlimited, but got maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "update maxMsgSize when size is larger than the recorded one",
+			size: 2048,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = 1024
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 1 {
+					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != 2048 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "not update maxMsgSize when size is smaller than the recorded one",
+			size: 512,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = 1024
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 1 {
+					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != 1024 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "keep unlimited maxMsgSize when a positive size is set afterwards",
+			size: 1024,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = math.MaxInt
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if got.grpc.maxMsgSize != math.MaxInt {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
 				}
 				return nil
 			},
@@ -1247,7 +1320,7 @@ func TestWithGRPCMaxReceiveMessageSize(t *testing.T) {
 				got.grpc.opts = sopts
 				opt(got)
 
-				if !reflect.DeepEqual(got.grpc.opts, sopts) {
+				if !reflect.DeepEqual(got.grpc.opts, sopts) || got.grpc.maxMsgSize != 0 {
 					return errors.New("invalid param was set")
 				}
 				return nil
@@ -1265,7 +1338,23 @@ func TestWithGRPCMaxReceiveMessageSize(t *testing.T) {
 				got.grpc.opts = sopts
 				opt(got)
 
-				if !reflect.DeepEqual(got.grpc.opts, sopts) {
+				if !reflect.DeepEqual(got.grpc.opts, sopts) || got.grpc.maxMsgSize != 0 {
+					return errors.New("invalid param was set")
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "not set when size is math.MinInt",
+			size: math.MinInt,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 0 || got.grpc.maxMsgSize != 0 {
 					return errors.New("invalid param was set")
 				}
 				return nil
@@ -1301,6 +1390,9 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 				if len(got.grpc.opts) != 1 {
 					return errors.New("invalid param was set")
 				}
+				if got.grpc.maxMsgSize != 1024 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
 				return nil
 			},
 		},
@@ -1314,6 +1406,66 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 
 				if len(got.grpc.opts) != 1 {
 					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != math.MaxInt {
+					return errors.Errorf("-1 must be recorded as unlimited, but got maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "update maxMsgSize when size is larger than the recorded one",
+			size: 2048,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = 1024
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 1 {
+					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != 2048 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "not update maxMsgSize when size is smaller than the recorded one",
+			size: 512,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = 1024
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 1 {
+					return errors.New("invalid param was set")
+				}
+				if got.grpc.maxMsgSize != 1024 {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "keep unlimited maxMsgSize when a positive size is set afterwards",
+			size: 1024,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				got.grpc.maxMsgSize = math.MaxInt
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if got.grpc.maxMsgSize != math.MaxInt {
+					return errors.Errorf("invalid maxMsgSize: %d", got.grpc.maxMsgSize)
 				}
 				return nil
 			},
@@ -1329,7 +1481,7 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 				got.grpc.opts = sopts
 				opt(got)
 
-				if !reflect.DeepEqual(got.grpc.opts, sopts) {
+				if !reflect.DeepEqual(got.grpc.opts, sopts) || got.grpc.maxMsgSize != 0 {
 					return errors.New("invalid param was set")
 				}
 				return nil
@@ -1347,7 +1499,23 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 				got.grpc.opts = sopts
 				opt(got)
 
-				if !reflect.DeepEqual(got.grpc.opts, sopts) {
+				if !reflect.DeepEqual(got.grpc.opts, sopts) || got.grpc.maxMsgSize != 0 {
+					return errors.New("invalid param was set")
+				}
+				return nil
+			},
+		},
+
+		{
+			name: "not set when size is math.MinInt",
+			size: math.MinInt,
+			checkFunc: func(opt Option) error {
+				got := new(server)
+				if err := opt(got); err != nil {
+					return err
+				}
+
+				if len(got.grpc.opts) != 0 || got.grpc.maxMsgSize != 0 {
 					return errors.New("invalid param was set")
 				}
 				return nil
@@ -1360,6 +1528,154 @@ func TestWithGRPCMaxSendMessageSize(t *testing.T) {
 			opt := WithGRPCMaxSendMessageSize(tt.size)
 			if err := tt.checkFunc(opt); err != nil {
 				t.Error(err)
+			}
+		})
+	}
+}
+
+// TestWithGRPCMaxMessageSize_mixed verifies that the larger applied size wins when -1 and positive sizes are mixed.
+func TestWithGRPCMaxMessageSize_mixed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts []Option
+		want int
+	}{
+		{
+			name: "send -1 then a positive receive size keeps unlimited",
+			opts: []Option{WithGRPCMaxSendMessageSize(-1), WithGRPCMaxReceiveMessageSize(1024)},
+			want: math.MaxInt,
+		},
+		{
+			name: "receive -1 then a positive send size keeps unlimited",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(-1), WithGRPCMaxSendMessageSize(1024)},
+			want: math.MaxInt,
+		},
+		{
+			name: "a positive size then -1 becomes unlimited",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(1024), WithGRPCMaxSendMessageSize(-1)},
+			want: math.MaxInt,
+		},
+		{
+			name: "positive sizes record the larger one",
+			opts: []Option{WithGRPCMaxReceiveMessageSize(1024), WithGRPCMaxSendMessageSize(4096)},
+			want: 4096,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := new(server)
+			for _, opt := range tt.opts {
+				if err := opt(got); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			}
+			if len(got.grpc.opts) != len(tt.opts) {
+				t.Errorf("applied %d gRPC options, want %d", len(got.grpc.opts), len(tt.opts))
+			}
+			if got.grpc.maxMsgSize != tt.want {
+				t.Errorf("maxMsgSize = %d, want %d", got.grpc.maxMsgSize, tt.want)
+			}
+		})
+	}
+}
+
+// TestWithGRPCMaxMessageSizeEffective verifies against a real grpc-go server that -1 lets messages through
+// instead of rejecting every message, and that a positive limit is still enforced.
+func TestWithGRPCMaxMessageSizeEffective(t *testing.T) {
+	t.Parallel()
+	const svc = "max-message-size-test-service"
+	tests := []struct {
+		opt      Option
+		name     string
+		wantCode codes.Code
+	}{
+		{
+			name:     "receive size -1 accepts the request",
+			opt:      WithGRPCMaxReceiveMessageSize(-1),
+			wantCode: codes.OK,
+		},
+		{
+			name:     "send size -1 accepts the response",
+			opt:      WithGRPCMaxSendMessageSize(-1),
+			wantCode: codes.OK,
+		},
+		{
+			name:     "receive size 0 keeps the gRPC default",
+			opt:      WithGRPCMaxReceiveMessageSize(0),
+			wantCode: codes.OK,
+		},
+		{
+			name:     "receive size -2 keeps the gRPC default",
+			opt:      WithGRPCMaxReceiveMessageSize(-2),
+			wantCode: codes.OK,
+		},
+		{
+			name:     "send size -2 keeps the gRPC default",
+			opt:      WithGRPCMaxSendMessageSize(-2),
+			wantCode: codes.OK,
+		},
+		{
+			name:     "receive size 1 rejects the request",
+			opt:      WithGRPCMaxReceiveMessageSize(1),
+			wantCode: codes.ResourceExhausted,
+		},
+		{
+			name:     "send size 1 rejects the response",
+			opt:      WithGRPCMaxSendMessageSize(1),
+			wantCode: codes.ResourceExhausted,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := new(server)
+			if err := tt.opt(s); err != nil {
+				t.Fatal(err)
+			}
+
+			hs := health.NewServer()
+			hs.SetServingStatus(svc, healthpb.HealthCheckResponse_SERVING)
+			srv := grpc.NewServer(s.grpc.opts...)
+			healthpb.RegisterHealthServer(srv, hs)
+			lis := bufconn.Listen(1 << 20)
+			served := make(chan error, 1)
+			go func() {
+				served <- srv.Serve(lis)
+			}()
+			t.Cleanup(func() {
+				srv.Stop()
+				// Serve returns nil once Stop is called.
+				if err := <-served; err != nil {
+					t.Error(err)
+				}
+			})
+
+			conn, err := ggrpc.NewClient("passthrough:///bufnet",
+				ggrpc.WithContextDialer(func(context.Context, string) (stdnet.Conn, error) {
+					return lis.Dial()
+				}),
+				ggrpc.WithTransportCredentials(insecure.NewCredentials()),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if cerr := conn.Close(); cerr != nil {
+					t.Error(cerr)
+				}
+			})
+
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			_, err = healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{Service: svc})
+			if got := status.Code(err); got != tt.wantCode {
+				t.Errorf("want %v, but got %v (err: %v)", tt.wantCode, got, err)
 			}
 		})
 	}
