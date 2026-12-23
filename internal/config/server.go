@@ -133,9 +133,11 @@ type GRPC struct {
 	WriteBufferSize int `json:"write_buffer_size,omitempty" yaml:"write_buffer_size"`
 	// ReadBufferSize represents the read buffer size.
 	ReadBufferSize int `json:"read_buffer_size,omitempty" yaml:"read_buffer_size"`
-	// MaxSendMessageSize represents the maximum send message size.
+	// MaxSendMessageSize represents the maximum send message size in bytes.
+	// A value greater than 0 is applied as is, -1 means unlimited, and 0 or any other negative value keeps the gRPC library default.
 	MaxSendMessageSize int `json:"max_send_message_size,omitempty" yaml:"max_send_message_size"`
-	// MaxReceiveMessageSize represents the maximum receive message size.
+	// MaxReceiveMessageSize represents the maximum receive message size in bytes.
+	// A value greater than 0 is applied as is, -1 means unlimited, and 0 or any other negative value keeps the gRPC library default.
 	MaxReceiveMessageSize int `json:"max_receive_message_size,omitempty" yaml:"max_receive_message_size"`
 	// InitialWindowSize represents the initial window size.
 	InitialWindowSize int `json:"initial_window_size,omitempty" yaml:"initial_window_size"`

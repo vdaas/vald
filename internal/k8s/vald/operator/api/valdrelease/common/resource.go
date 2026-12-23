@@ -64,7 +64,7 @@ func NormalizeResourceList(rl v1.ResourceList) v1.ResourceList {
 			quantity.RoundUp(getScale(quantity))
 			quantity.Format = resource.DecimalSI
 		}
-		normalized[name] = quantity.DeepCopy()
+		normalized[name] = quantity
 	}
 	return normalized
 }
