@@ -73,7 +73,7 @@ func TestSnapshotPresenter(t *testing.T) {
 				codes.Aborted: 10,
 			},
 			Exemplars: []*ExemplarItem{
-				{Latency: 10 * time.Millisecond, RequestID: "req-1"},
+				{Latency: 10 * time.Millisecond, RequestID: testReqID1},
 			},
 		}
 		return snap
@@ -82,7 +82,8 @@ func TestSnapshotPresenter(t *testing.T) {
 	// Define checks for each format
 	runCheck := func(name, goldenFile string, convert func(*SnapshotPresenter) (string, error)) {
 		t.Run(name, func(t *testing.T) {
-			if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (string, error) {
+			if err := test.Run(t.Context(), t, func(t *testing.T, args args) (string, error) {
+				t.Helper()
 				p := NewSnapshotPresenter(args.snapshot)
 				return convert(p)
 			}, []test.Case[string, args]{
@@ -94,11 +95,12 @@ func TestSnapshotPresenter(t *testing.T) {
 					Want: test.Result[string]{
 						// We don't populate Val here because we check against golden file
 					},
-					CheckFunc: func(tt *testing.T, want test.Result[string], got test.Result[string]) error {
+					CheckFunc: func(t *testing.T, want test.Result[string], got test.Result[string]) error {
+						t.Helper()
 						if got.Err != nil {
 							return got.Err
 						}
-						checkGoldenFile(tt, goldenFile, got.Val)
+						checkGoldenFile(t, goldenFile, got.Val)
 						return nil
 					},
 				},
@@ -112,7 +114,8 @@ func TestSnapshotPresenter(t *testing.T) {
 							Codes:      map[codes.Code]uint64{codes.OK: 1},
 						},
 					},
-					CheckFunc: func(tt *testing.T, want test.Result[string], got test.Result[string]) error {
+					CheckFunc: func(t *testing.T, want test.Result[string], got test.Result[string]) error {
+						t.Helper()
 						if got.Err != nil {
 							return got.Err
 						}
@@ -133,7 +136,8 @@ func TestSnapshotPresenter(t *testing.T) {
 					Args: args{
 						snapshot: &GlobalSnapshot{},
 					},
-					CheckFunc: func(tt *testing.T, want test.Result[string], got test.Result[string]) error {
+					CheckFunc: func(t *testing.T, want test.Result[string], got test.Result[string]) error {
+						t.Helper()
 						if got.Err != nil {
 							return got.Err
 						}
