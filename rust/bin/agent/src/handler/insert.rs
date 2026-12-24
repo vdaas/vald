@@ -112,6 +112,7 @@ pub(super) async fn insert(
                         warn!("{:?}", status);
                         status
                     }
+                    Error::InvalidVector {} => Status::invalid_argument(err.to_string()),
                     Error::UUIDNotFound { uuid: _ } => {
                         let err_details = build_error_details(
                             err,

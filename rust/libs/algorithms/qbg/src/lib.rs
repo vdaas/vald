@@ -98,15 +98,16 @@ pub mod ffi {
             k: usize,
             radius: f32,
             epsilon: f32,
-        ) -> UniquePtr<CxxVector<SearchResult>>;
-        fn get_object(self: &Index, id: usize) -> Result<*mut f32>;
+        ) -> Result<UniquePtr<CxxVector<SearchResult>>>;
+        fn get_object(self: &Index, id: usize) -> Result<Vec<f32>>;
         fn get_dimension(self: &Index) -> Result<usize>;
     }
 }
 
 unsafe impl Sync for ffi::Property {}
 unsafe impl Send for ffi::Property {}
-unsafe impl Sync for ffi::Index {}
+// SAFETY: the handle uniquely owns the QBG index. It has no thread affinity; callers
+// serialize access when sharing an Index between threads.
 unsafe impl Send for ffi::Index {}
 
 pub mod property {
@@ -317,7 +318,6 @@ pub mod property {
 pub mod index {
     use super::ffi;
     use super::property;
-    use core::slice;
     use cxx::UniquePtr;
 
     pub struct Index {
@@ -375,7 +375,7 @@ pub mod index {
             epsilon: f32,
         ) -> Result<Vec<(u32, f32)>, cxx::Exception> {
             let index = self.inner.as_ref().unwrap();
-            let mut search_results = index.search(v, k, radius, epsilon);
+            let mut search_results = index.search(v, k, radius, epsilon)?;
             Ok(search_results
                 .pin_mut()
                 .into_iter()
@@ -383,12 +383,8 @@ pub mod index {
                 .collect())
         }
 
-        pub fn get_object(&self, id: usize) -> Result<&[f32], cxx::Exception> {
-            let dim = self.inner.get_dimension()?;
-            match self.inner.get_object(id) {
-                Ok(v) => Ok(unsafe { slice::from_raw_parts(v, dim) }),
-                Err(e) => Err(e),
-            }
+        pub fn get_object(&self, id: usize) -> Result<Vec<f32>, cxx::Exception> {
+            self.inner.get_object(id)
         }
 
         pub fn get_dimension(&self) -> Result<usize, cxx::Exception> {
@@ -484,7 +480,7 @@ mod tests {
         // Search
         println!("search the index for the specified query...");
         let vec: Vec<f32> = (0..DIMENSION).into_iter().map(|i| i as f32).collect();
-        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON);
+        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON)?;
         let ids: Vec<u32> = search_results
             .pin_mut()
             .into_iter()
@@ -501,7 +497,7 @@ mod tests {
         // Remove
         index.pin_mut().remove(1).unwrap();
         let vec: Vec<f32> = (0..DIMENSION).into_iter().map(|i| i as f32).collect();
-        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON);
+        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON)?;
         let ids: Vec<u32> = search_results
             .pin_mut()
             .into_iter()
@@ -544,7 +540,7 @@ mod tests {
 
         // Search
         let vec: Vec<f32> = (0..DIMENSION).into_iter().map(|i| i as f32).collect();
-        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON);
+        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON)?;
         let ids: Vec<u32> = search_results
             .pin_mut()
             .into_iter()
@@ -561,7 +557,7 @@ mod tests {
         // Remove
         index.pin_mut().remove(1).unwrap();
         let vec: Vec<f32> = (0..DIMENSION).into_iter().map(|i| i as f32).collect();
-        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON);
+        let mut search_results = index.pin_mut().search(vec.as_slice(), K, RADIUS, EPSILON)?;
         let ids: Vec<u32> = search_results
             .pin_mut()
             .into_iter()
@@ -609,6 +605,50 @@ mod tests {
         p.set_rotation(false);
         p.set_repositioning(false);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_index_owns_returned_vectors() -> Result<()> {
+        struct TempIndex(std::path::PathBuf);
+
+        impl Drop for TempIndex {
+            fn drop(&mut self) {
+                if let Err(err) = std::fs::remove_dir_all(&self.0) {
+                    if err.kind() != std::io::ErrorKind::NotFound {
+                        eprintln!("could not remove test index: {err}");
+                    }
+                }
+            }
+        }
+
+        let tmp = TempIndex(std::env::temp_dir().join(format!(
+            "vald-qbg-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos(),
+        )));
+        let path = tmp.0.to_string_lossy().into_owned();
+        let mut property = Property::new();
+        property.set_dimension(DIMENSION);
+        property.set_number_of_subvectors(64);
+        let mut index = Index::new(&path, &mut property)?;
+
+        let expected: Vec<f32> = (0..DIMENSION).map(|v| v as f32).collect();
+        assert!(index.append(&expected[..DIMENSION - 1]).is_err());
+        let id = usize::try_from(index.append(&expected)?)?;
+        assert!(
+            index
+                .search(&expected[..DIMENSION - 1], 1, RADIUS, EPSILON)
+                .is_err()
+        );
+        assert!(index.search(&expected, 0, RADIUS, EPSILON)?.is_empty());
+        let object = index.get_object(id)?;
+        index.close_index();
+        index.close_index();
+        drop(index);
+        assert_eq!(object, expected);
         Ok(())
     }
 

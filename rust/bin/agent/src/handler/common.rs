@@ -386,7 +386,11 @@ mod tests {
             }
         });
 
-        let addr = "[::1]:50051".parse().unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
         let echo_server = EchoServer::default();
         let accessloginterceptor: Option<()> = Some(());
         let metricinterceptor: Option<()> = Some(());
@@ -394,11 +398,16 @@ mod tests {
             .option_layer(accessloginterceptor.map(|_| AccessLogMiddlewareLayer::default()))
             .option_layer(metricinterceptor.map(|_| MetricMiddlewareLayer::default()))
             .into_inner();
-        tokio::spawn(async move {
+        let server = tokio::spawn(async move {
             Server::builder()
                 .layer(layer)
                 .add_service(object_server::ObjectServer::new(echo_server))
-                .serve(addr)
+                .serve_with_incoming_shutdown(
+                    tokio_stream::wrappers::TcpListenerStream::new(listener),
+                    async {
+                        let _result = stopped.await;
+                    },
+                )
                 .await
                 .unwrap();
         });
@@ -427,6 +436,8 @@ mod tests {
         assert_eq!(received_vectors.len(), 10);
 
         sleep(shutdown_duration).await;
+        stop.send(()).unwrap();
+        server.await.unwrap();
     }
 
     #[tokio::test]

@@ -13,6 +13,11 @@
 // limitations under the License.
 #include "qbg/src/input.h"
 #include "qbg/src/lib.rs.h"
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
+#include <stdexcept>
+#include <string>
 
 Property::Property()
 {
@@ -212,38 +217,42 @@ Index::Index(const rust::String &path, Property &p)
     bool ok = qbg_create(cpath.c_str(), p.get_qbg_construction_parameters(), err);
     if (!ok)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
         throw std::runtime_error(s);
     }
-    open_index(cpath.c_str(), false);
     ngt_destroy_error_object(err);
+    open_index(path, false);
 }
 
 Index::Index(const rust::String &path, bool prebuilt)
 {
-    std::string cpath(path);
-    open_index(cpath.c_str(), prebuilt);
+    open_index(path, prebuilt);
 }
 
-Index::~Index() {}
+Index::~Index()
+{
+    close_index();
+}
 
 void Index::open_index(const rust::String &path, bool prebuilt)
 {
     NGTError err = ngt_create_error_object();
     std::string cpath(path);
-    index = qbg_open_index(cpath.c_str(), prebuilt, err);
-    if (index == 0)
+    auto opened = qbg_open_index(cpath.c_str(), prebuilt, err);
+    if (!opened)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
         throw std::runtime_error(s);
     }
     ngt_destroy_error_object(err);
+    close_index();
+    index = opened;
 }
 
 void Index::build_index(const rust::String &path, Property &p)
@@ -253,7 +262,7 @@ void Index::build_index(const rust::String &path, Property &p)
     bool ok = qbg_build_index(cpath.c_str(), p.get_qbg_build_parameters(), err);
     if (!ok)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
@@ -268,7 +277,7 @@ void Index::save_index()
     bool ok = qbg_save_index(index, err);
     if (!ok)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
@@ -279,17 +288,25 @@ void Index::save_index()
 
 void Index::close_index()
 {
-    qbg_close_index(index);
+    if (index)
+    {
+        qbg_close_index(index);
+        index = nullptr;
+    }
 }
 
 rust::i32 Index::append(rust::Slice<const rust::f32> v)
 {
+    if (v.size() != get_dimension())
+    {
+        throw std::invalid_argument("QBG object dimension does not match the index");
+    }
     NGTError err = ngt_create_error_object();
     std::vector<float> vec(v.begin(), v.end());
     unsigned int id = qbg_append_object(index, vec.data(), v.length(), err);
     if (id == 0)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
@@ -301,12 +318,16 @@ rust::i32 Index::append(rust::Slice<const rust::f32> v)
 
 rust::i32 Index::insert(rust::Slice<const rust::f32> v)
 {
+    if (v.size() != get_dimension())
+    {
+        throw std::invalid_argument("QBG object dimension does not match the index");
+    }
     NGTError err = ngt_create_error_object();
     std::vector<float> vec(v.begin(), v.end());
     unsigned int id = qbg_insert_object(index, vec.data(), v.length(), err);
     if (id == 0)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
@@ -322,7 +343,7 @@ void Index::remove(rust::usize id)
     bool ok = qbg_remove_object(index, id, err);
     if (!ok)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;
@@ -333,6 +354,14 @@ void Index::remove(rust::usize id)
 
 std::unique_ptr<std::vector<SearchResult>> Index::search(rust::Slice<const rust::f32> v, rust::usize k, rust::f32 radius, rust::f32 epsilon) const
 {
+    if (v.size() != get_dimension())
+    {
+        throw std::invalid_argument("QBG query dimension does not match the index");
+    }
+    if (k == 0)
+    {
+        return std::make_unique<std::vector<SearchResult>>();
+    }
     QBGQuery query;
     qbg_initialize_query(&query);
     std::vector<float> vec(v.begin(), v.end());
@@ -346,7 +375,7 @@ std::unique_ptr<std::vector<SearchResult>> Index::search(rust::Slice<const rust:
     bool ok = qbg_search_index(index, query, results, err);
     if (!ok)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         qbg_destroy_results(results);
         std::cerr << "Error: " << __func__ << std::endl;
@@ -355,15 +384,6 @@ std::unique_ptr<std::vector<SearchResult>> Index::search(rust::Slice<const rust:
     }
 
     size_t rsize = qbg_get_result_size(results, err);
-    if (rsize == 0)
-    {
-        string s = ngt_get_error_string(err);
-        ngt_destroy_error_object(err);
-        qbg_destroy_results(results);
-        std::cerr << "Error: " << __func__ << std::endl;
-        std::cerr << s << std::endl;
-        throw std::runtime_error(s);
-    }
     size_t limit = std::min(k, rsize);
     std::vector<SearchResult> searchResults;
     for (size_t i = 0; i < limit; i++)
@@ -371,7 +391,7 @@ std::unique_ptr<std::vector<SearchResult>> Index::search(rust::Slice<const rust:
         NGTObjectDistance obj = qbg_get_result(results, i, err);
         if (obj.id == 0)
         {
-            string s = ngt_get_error_string(err);
+            std::string s = ngt_get_error_string(err);
             ngt_destroy_error_object(err);
             qbg_destroy_results(results);
             std::cerr << "Error: " << __func__ << std::endl;
@@ -385,20 +405,26 @@ std::unique_ptr<std::vector<SearchResult>> Index::search(rust::Slice<const rust:
     return std::make_unique<std::vector<SearchResult>>(searchResults);
 }
 
-rust::f32 *Index::get_object(rust::usize id) const
+rust::Vec<rust::f32> Index::get_object(rust::usize id) const
 {
+    const auto dimension = get_dimension();
     NGTError err = ngt_create_error_object();
-    float *vec = qbg_get_object(index, id, err);
-    if (vec == 0)
+    // QBG allocates a copy with malloc. Keep it owned until the Rust Vec is filled.
+    std::unique_ptr<float, decltype(&std::free)> value(qbg_get_object(index, id, err), &std::free);
+    if (!value)
     {
-        string s = ngt_get_error_string(err);
+        std::string message = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
-        std::cerr << "Error: " << __func__ << std::endl;
-        std::cerr << s << std::endl;
-        throw std::runtime_error(s);
+        throw std::runtime_error(message);
     }
     ngt_destroy_error_object(err);
-    return vec;
+    rust::Vec<rust::f32> result;
+    result.reserve(dimension);
+    for (rust::usize i = 0; i < dimension; ++i)
+    {
+        result.push_back(value.get()[i]);
+    }
+    return result;
 }
 
 rust::usize Index::get_dimension() const
@@ -407,7 +433,7 @@ rust::usize Index::get_dimension() const
     size_t dim = qbg_get_dimension(index, err);
     if (dim == 0)
     {
-        string s = ngt_get_error_string(err);
+        std::string s = ngt_get_error_string(err);
         ngt_destroy_error_object(err);
         std::cerr << "Error: " << __func__ << std::endl;
         std::cerr << s << std::endl;

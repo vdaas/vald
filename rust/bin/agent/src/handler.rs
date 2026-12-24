@@ -22,6 +22,7 @@ pub mod upsert;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
+#[derive(Clone)]
 pub struct Agent {
     s: Arc<RwLock<dyn algorithm::ANN>>,
     name: String,
@@ -50,3 +51,28 @@ impl Agent {
         }
     }
 }
+
+// Register the same services in the executable and transport tests.
+macro_rules! with_agent_services {
+    ($builder:expr, $agent:expr, $recv:expr, $send:expr) => {{
+        macro_rules! server {
+            ($ty:path) => {
+                <$ty>::new($agent.clone())
+                    .max_decoding_message_size($recv)
+                    .max_encoding_message_size($send)
+            };
+        }
+        let mut builder = $builder;
+        builder
+            .add_service(server!(proto::core::v1::agent_server::AgentServer<_>))
+            .add_service(server!(proto::vald::v1::search_server::SearchServer<_>))
+            .add_service(server!(proto::vald::v1::insert_server::InsertServer<_>))
+            .add_service(server!(proto::vald::v1::update_server::UpdateServer<_>))
+            .add_service(server!(proto::vald::v1::upsert_server::UpsertServer<_>))
+            .add_service(server!(proto::vald::v1::remove_server::RemoveServer<_>))
+            .add_service(server!(proto::vald::v1::object_server::ObjectServer<_>))
+            .add_service(server!(proto::vald::v1::index_server::IndexServer<_>))
+            .add_service(server!(proto::vald::v1::flush_server::FlushServer<_>))
+    }};
+}
+pub(crate) use with_agent_services;

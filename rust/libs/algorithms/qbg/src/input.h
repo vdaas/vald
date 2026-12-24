@@ -15,7 +15,6 @@
 
 #include <memory>
 #include "NGT/NGTQ/Capi.h"
-#include "NGT/NGTQ/QuantizedGraph.h"
 #include "rust/cxx.h"
 
 struct SearchResult
@@ -89,7 +88,7 @@ public:
 
 class Index
 {
-    void *index;
+    QBGIndex index = nullptr;
 
 public:
     Index(
@@ -107,7 +106,7 @@ public:
     rust::i32 insert(rust::Slice<const rust::f32>);
     void remove(rust::usize);
     std::unique_ptr<std::vector<SearchResult>> search(rust::Slice<const rust::f32>, rust::usize, rust::f32, rust::f32) const;
-    rust::f32 *get_object(rust::usize) const;
+    rust::Vec<rust::f32> get_object(rust::usize) const;
     rust::usize get_dimension() const;
 };
 
