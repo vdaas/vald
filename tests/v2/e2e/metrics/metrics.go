@@ -587,6 +587,16 @@ func (c *collector) Clone() (Collector, error) {
 
 // --- Snapshots ---
 
+// snapshotStamp reports a value that changes whenever samples are recorded into or merged into the
+// collector, without building a snapshot.
+func (c *collector) snapshotStamp() snapshotStamp {
+	return snapshotStamp{
+		total:       c.total.Load(),
+		errors:      c.errors.Load(),
+		lastUpdated: c.lastUpdated.Load(),
+	}
+}
+
 // GlobalSnapshot returns a snapshot of all aggregated metrics since initialization.
 func (c *collector) GlobalSnapshot() *GlobalSnapshot {
 	c.mu.RLock()

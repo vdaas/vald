@@ -335,6 +335,16 @@ func (d *Data) Bind() (bound *Data, err error) {
 		if d.Observability.Enabled && d.Observability.OTLP.CollectorEndpoint == "" {
 			return nil, errors.Wrap(errors.ErrInvalidConfig, "observability.enabled requires observability.otlp.collector_endpoint")
 		}
+		if d.Observability.Enabled {
+			// Without a collector the OTLP exporter would start with nothing to export, so fail fast instead of skipping silently.
+			if d.Collector == nil {
+				return nil, errors.Wrap(errors.ErrInvalidConfig, "observability.enabled requires metrics.enabled")
+			}
+			// An empty service name would make the series of concurrent E2E runs collide at the collector.
+			if d.Observability.OTLP.Attribute.ServiceName == "" {
+				d.Observability.OTLP.Attribute.ServiceName = defaultOTLPServiceName
+			}
+		}
 	}
 	// Bind Dataset.
 	if d.Dataset != nil {
@@ -1522,6 +1532,8 @@ const (
 	defaultHTTPMethod      = "GET"
 	// defaultTokenExpirationSeconds is the minimum expiration the TokenRequest API accepts.
 	defaultTokenExpirationSeconds = int64(600)
+	// defaultOTLPServiceName is the OTLP service.name used when observability is enabled without one.
+	defaultOTLPServiceName = "vald-e2e"
 )
 
 func replaceEnvInValues(v any) any {

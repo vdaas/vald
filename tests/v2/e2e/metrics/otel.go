@@ -19,7 +19,9 @@ import (
 	"math"
 	"time"
 
+	"github.com/vdaas/vald/internal/errors"
 	obsmetrics "github.com/vdaas/vald/internal/observability/metrics"
+	"github.com/vdaas/vald/internal/sync"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -94,14 +96,32 @@ func queueWaitQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
 	}
 }
 
+// snapshotStamp identifies the aggregated state of a collector: it changes whenever samples are
+// recorded or merged, and is cheap to read compared with GlobalSnapshot.
+type snapshotStamp struct {
+	total       uint64
+	errors      uint64
+	lastUpdated int64
+}
+
+// stamper is implemented by collectors that can report a snapshotStamp. Collectors that do not
+// implement it are snapshotted on every collection.
+type stamper interface {
+	snapshotStamp() snapshotStamp
+}
+
 type otelMetrics struct {
 	collector Collector
+	snap      *GlobalSnapshot
+	stamp     snapshotStamp
+	mu        sync.Mutex
 }
 
 // NewOTELMetrics returns a Metric that exports the GlobalSnapshot of c as OTLP instruments.
 // The snapshot is read from the Collector on each collection, but strategy collectors are merged
 // into the shared Collector only when a strategy finishes (MergeInto), so exported values are
-// updated at strategy boundaries, not per request.
+// updated at strategy boundaries, not per request, so the snapshot is reused while the collector
+// reports an unchanged snapshotStamp. A nil Collector is rejected by Register.
 func NewOTELMetrics(c Collector) obsmetrics.Metric {
 	return &otelMetrics{
 		collector: c,
@@ -113,7 +133,32 @@ func (o *otelMetrics) View() ([]obsmetrics.View, error) {
 	return nil, nil
 }
 
+// snapshot returns the GlobalSnapshot of the collector, rebuilding it only when the collector's
+// stamp changed since the previous collection (cloning the t-digests and sorting the exemplars on
+// every export interval is wasted work between strategy boundaries). The returned snapshot must not
+// be modified.
+func (o *otelMetrics) snapshot() *GlobalSnapshot {
+	s, ok := o.collector.(stamper)
+	if !ok {
+		return o.collector.GlobalSnapshot()
+	}
+	// The stamp is read before the snapshot: records landing in between make the next stamp differ,
+	// so the snapshot is rebuilt then and never stays stale.
+	cur := s.snapshotStamp()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.snap == nil || o.stamp != cur {
+		o.snap = o.collector.GlobalSnapshot()
+		o.stamp = cur
+	}
+	return o.snap
+}
+
 func (o *otelMetrics) Register(m obsmetrics.Meter) error {
+	if o == nil || o.collector == nil {
+		return errors.Wrap(errors.ErrInvalidConfig, "otel metrics require a non-nil collector")
+	}
+
 	observables := make([]metric.Observable, 0, len(counterSpecs)+len(gaugeSpecs))
 
 	counters := make([]metric.Int64ObservableCounter, 0, len(counterSpecs))
@@ -145,7 +190,7 @@ func (o *otelMetrics) Register(m obsmetrics.Meter) error {
 	}
 
 	_, err := m.RegisterCallback(func(_ context.Context, obs metric.Observer) error {
-		snap := o.collector.GlobalSnapshot()
+		snap := o.snapshot()
 		if snap == nil {
 			return nil
 		}
