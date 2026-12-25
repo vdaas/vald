@@ -37,6 +37,7 @@ import (
 	"github.com/vdaas/vald/internal/net/grpc"
 	"github.com/vdaas/vald/internal/observability"
 	obsmetrics "github.com/vdaas/vald/internal/observability/metrics"
+	vtrace "github.com/vdaas/vald/internal/observability/trace"
 	"github.com/vdaas/vald/internal/os"
 	"github.com/vdaas/vald/internal/strings"
 	"github.com/vdaas/vald/internal/sync/errgroup"
@@ -44,6 +45,8 @@ import (
 	"github.com/vdaas/vald/internal/test/retry"
 	"github.com/vdaas/vald/tests/v2/e2e/config"
 	"github.com/vdaas/vald/tests/v2/e2e/metrics"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace/noop"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -105,6 +108,13 @@ func runE2EStrategy(t test.Node) {
 		obsCtx := ctx
 		if err := obs.PreStart(obsCtx); err != nil {
 			t.Fatalf("failed to start observability: %v", err)
+		}
+		// The OTLP exporter always registers a tracer provider and enables tracing. Honor
+		// observability.trace.enabled so that a metrics-only run does not pay for span creation and
+		// export on the request path, which would distort the measured latency and throughput.
+		if cfg.Observability.Trace == nil || !cfg.Observability.Trace.Enabled {
+			otel.SetTracerProvider(noop.NewTracerProvider())
+			vtrace.Disable()
 		}
 		defer func() {
 			if err := obs.Stop(obsCtx); err != nil {
