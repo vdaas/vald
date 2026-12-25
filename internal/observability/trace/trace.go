@@ -43,6 +43,14 @@ func Enable() {
 	enabled.Store(true)
 }
 
+// Disable turns span recording off again and drops the cached tracer, so StartSpan is a no-op until
+// Enable is called. It is meant for callers that started an exporter, which enables tracing, but
+// were configured without tracing.
+func Disable() {
+	enabled.Store(false)
+	cachedTracer.Store(nil)
+}
+
 // Enabled reports whether spans are recorded, so hot paths can skip building
 // span names that StartSpan would discard.
 func Enabled() bool {
