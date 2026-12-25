@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/vdaas/vald/internal/errors"
+	"github.com/vdaas/vald/internal/sync/atomic"
 	"github.com/vdaas/vald/internal/sync/errgroup"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
@@ -610,6 +611,94 @@ func TestOTELMetrics_ConcurrentCollect(t *testing.T) {
 				t.Errorf("%s after MergeInto: got %d, want %d", otelTotalRequests, got, want)
 			}
 		})
+	}
+}
+
+// TestOTELMetrics_Register_NilCollector ensures a nil collector is rejected at registration instead of
+// panicking inside the first collection callback.
+func TestOTELMetrics_Register_NilCollector(t *testing.T) {
+	t.Parallel()
+	mp := metric.NewMeterProvider()
+	defer func() {
+		if err := mp.Shutdown(t.Context()); err != nil {
+			t.Errorf("failed to shutdown meter provider: %v", err)
+		}
+	}()
+
+	err := NewOTELMetrics(nil).Register(mp.Meter("test"))
+	if !errors.Is(err, errors.ErrInvalidConfig) {
+		t.Fatalf("Register() error = %v, want ErrInvalidConfig", err)
+	}
+}
+
+// countingCollector counts GlobalSnapshot calls and forwards the snapshot stamp of the collector it wraps.
+type countingCollector struct {
+	Collector
+	inner *collector
+	calls atomic.Int32
+}
+
+func (c *countingCollector) GlobalSnapshot() *GlobalSnapshot {
+	c.calls.Add(1)
+	return c.Collector.GlobalSnapshot()
+}
+
+func (c *countingCollector) snapshotStamp() snapshotStamp {
+	return c.inner.snapshotStamp()
+}
+
+// TestOTELMetrics_SnapshotReuse ensures the snapshot is rebuilt only when the collector changed
+// between collections, and that a change is exported by the next collection.
+func TestOTELMetrics_SnapshotReuse(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	c := newRecordedCollector(ctx, t, 4, 1, 5*time.Millisecond, time.Millisecond)
+	inner, ok := c.(*collector)
+	if !ok {
+		t.Fatalf("NewCollector() returned %T, want *collector", c)
+	}
+	cc := &countingCollector{Collector: c, inner: inner}
+
+	reader := metric.NewManualReader()
+	mp := metric.NewMeterProvider(metric.WithReader(reader))
+	defer func() {
+		if err := mp.Shutdown(ctx); err != nil {
+			t.Errorf("failed to shutdown meter provider: %v", err)
+		}
+	}()
+	if err := NewOTELMetrics(cc).Register(mp.Meter("test")); err != nil {
+		t.Fatal(err)
+	}
+
+	total := func() int64 {
+		t.Helper()
+		var rm metricdata.ResourceMetrics
+		if err := reader.Collect(ctx, &rm); err != nil {
+			t.Fatal(err)
+		}
+		got, err := otelInt64Sum(&rm, otelTotalRequests)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	for range 3 {
+		if got := total(); got != 4 {
+			t.Fatalf("%s = %d, want 4", otelTotalRequests, got)
+		}
+	}
+	if got := cc.calls.Load(); got != 1 {
+		t.Errorf("GlobalSnapshot called %d times for 3 collections of an unchanged collector, want 1", got)
+	}
+
+	c.Record(ctx, 4, &RequestResult{Latency: 5 * time.Millisecond, QueueWait: time.Millisecond})
+	if got := total(); got != 5 {
+		t.Fatalf("%s after Record = %d, want 5", otelTotalRequests, got)
+	}
+	if got := cc.calls.Load(); got != 2 {
+		t.Errorf("GlobalSnapshot called %d times after one change, want 2", got)
 	}
 }
 
