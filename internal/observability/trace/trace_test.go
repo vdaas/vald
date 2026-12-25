@@ -19,6 +19,31 @@ import (
 	"testing"
 )
 
+func TestDisable(t *testing.T) {
+	t.Cleanup(func() { enabled.Store(false) })
+
+	ctx := context.Background()
+	Enable()
+	if !Enabled() {
+		t.Fatal("Enable must turn tracing on")
+	}
+
+	Disable()
+	if Enabled() {
+		t.Fatal("Disable must turn tracing off")
+	}
+	if got, span := StartSpan(ctx, "disabled"); span != nil || got != ctx {
+		t.Fatalf("StartSpan after Disable must return the input ctx and a nil span, got span=%v", span)
+	}
+
+	Enable()
+	if _, span := StartSpan(ctx, "re-enabled"); span == nil {
+		t.Fatal("StartSpan after Disable and Enable must return a span")
+	} else {
+		End(span)
+	}
+}
+
 func TestEnable(t *testing.T) {
 	t.Cleanup(func() { enabled.Store(false) })
 
