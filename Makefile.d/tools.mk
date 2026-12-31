@@ -73,6 +73,15 @@ pinact/install: \
 ghatm/install: \
 	$(GOBIN)/ghatm
 
+.PHONY: osv-scanner/install
+## install osv-scanner
+osv-scanner/install: \
+	$(GOBIN)/osv-scanner
+
+$(GOBIN)/osv-scanner:
+	GOBIN=$(GOBIN) CGO_ENABLED=0 go install \
+		github.com/google/osv-scanner/v2/cmd/osv-scanner@$(OSV_SCANNER_VERSION)
+
 .PHONY: buf/install
 ## install buf
 buf/install: \

@@ -21,6 +21,7 @@ lint: \
 	options/check \
 	docs/lint \
 	files/lint \
+	security/osv/config/check \
 	vet \
 	go/lint \
 	workflow/lint
@@ -310,3 +311,66 @@ lint/rust: \
 security/govulncheck:
 	govulncheck ./...
 	(cd "$(ROOTDIR)/example/client" && govulncheck ./...)
+
+OSV_SCANNER_CONFIG ?= $(ROOTDIR)/osv-scanner.toml
+OSV_SCANNER_EXPIRY_WARN_DAYS ?= 7
+
+.PHONY: security/osv
+## run osv-scanner across all package sources with the repository exceptions
+security/osv: \
+	osv-scanner/install \
+	security/osv/config/check
+	cd "$(ROOTDIR)" && "$(GOBIN)/osv-scanner" scan source --config="$(OSV_SCANNER_CONFIG)" -r ./
+
+.PHONY: security/osv/config/check
+## validate OSV exception metadata and expiration dates
+security/osv/config/check:
+	@config="$(OSV_SCANNER_CONFIG)"; \
+	if [ ! -f "$$config" ]; then \
+		echo "ERROR: $$config is missing" >&2; \
+		exit 1; \
+	fi; \
+	now="$$(date -u +%s)"; \
+	warn_seconds="$$(( $(OSV_SCANNER_EXPIRY_WARN_DAYS) * 86400 ))"; \
+	fail=0; \
+	while IFS=$$'\t' read -r kind header until reason; do \
+		case "$$kind" in \
+			MISSING_UNTIL) echo "ERROR: $$header is missing effectiveUntil" >&2; fail=1 ;; \
+			MISSING_REASON) echo "ERROR: $$header ($$until) is missing reason" >&2; fail=1 ;; \
+			OK) \
+			until_epoch="$$(date -u -d "$$until" +%s 2>/dev/null || date -u -j -f '%Y-%m-%d' "$$until" +%s 2>/dev/null || true)"; \
+				if [ -z "$$until_epoch" ]; then \
+					echo "ERROR: $$header has invalid effectiveUntil '$$until'" >&2; \
+					fail=1; \
+				elif [ "$$until_epoch" -lt "$$now" ]; then \
+					echo "ERROR: $$header expired on $$until" >&2; \
+					fail=1; \
+				elif [ "$$until_epoch" -le "$$((now + warn_seconds))" ]; then \
+					echo "WARNING: $$header expires on $$until ($$reason)" >&2; \
+				fi; \
+				;; \
+		esac; \
+	done < <(awk '\
+		function flush() { \
+			if (in_block) { \
+				if (until == "") printf "MISSING_UNTIL\t%s\t\t\n", header; \
+				else if (!has_reason) printf "MISSING_REASON\t%s\t%s\t\n", header, until; \
+				else printf "OK\t%s\t%s\t%s\n", header, until, reason; \
+			} \
+			in_block = 0; header = ""; until = ""; has_reason = 0; reason = ""; \
+		} \
+		/^[[:space:]]*\[\[/ { flush(); in_block = 1; header = $$0; next } \
+		in_block { \
+			line = $$0; \
+			comment = index(line, "#"); \
+			if (comment > 0) line = substr(line, 1, comment - 1); \
+			if (line ~ /^[[:space:]]*effectiveUntil[[:space:]]*=/) { \
+				val = line; sub(/^[^=]*=[[:space:]]*/, "", val); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", val); gsub(/^"|"$$/, "", val); until = val; \
+			} else if (line ~ /^[[:space:]]*reason[[:space:]]*=/) { \
+				val = line; sub(/^[^=]*=[[:space:]]*/, "", val); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", val); gsub(/^"|"$$/, "", val); \
+				if (val != "") { has_reason = 1; reason = val; } \
+			} \
+		} \
+		END { flush() } \
+	' "$$config"); \
+	exit $$fail

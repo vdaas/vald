@@ -14,12 +14,15 @@
 # limitations under the License.
 #
 
-# cspell:ignore fjhj hvgg Vulns
+# cspell:ignore fjhj hvgg
 # GHSA-fjhj-hvgg-j937 affects the base otlptrace module range without a fixed
 # event in the advisory database, while the vulnerable concrete exporters are
 # fixed in v1.48.0 which this repository already pins. Recheck after the next
 # OpenTelemetry release or advisory update.
-[[IgnoredVulns]]
-id = "GHSA-fjhj-hvgg-j937"
+[[PackageOverrides]]
+name = "go.opentelemetry.io/otel/exporters/otlp/otlptrace"
+version = "1.48.0"
+ecosystem = "Go"
+vulnerability.ignore = true
 effectiveUntil = 2027-01-14
 reason = "golang.org/x/... otlptrace base module advisory range lacks fixed event; otlptracegrpc v1.48.0 already fixed"
