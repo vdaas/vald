@@ -1,4 +1,4 @@
-// Copyright (C) 2019-2026 vdaas.org vald team <vald@vdaas.org>
+// Copyright (C) 2019-2027 vdaas.org vald team <vald@vdaas.org>
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // You may not use this file except in compliance with the License.
@@ -39,8 +39,8 @@ type counterSpec struct {
 // it is available. A gauge is absent (ok == false) when its source has no samples yet (histogram Total == 0,
 // e.g. before the first MergeInto) or the value is not finite: a reported 0 would be indistinguishable
 // from a real 0 ms measurement.
-// Latency values come from the GlobalSnapshot accessors, which implement exactly this rule; queue wait has
-// no accessor, so it applies the same rule directly (queueWaitSampled, finiteValue). Extrema are actually
+// Latency values come from the GlobalSnapshot accessors, which implement exactly this rule; queue wait applies
+// the same rule directly (queueWaitSampled, hasQWPercentiles, finiteValue). Extrema are actually
 // recorded histogram min/max, not t-digest Quantile(0)/Quantile(1), which are centroid means and can differ
 // once samples are merged.
 type gaugeSpec struct {
@@ -89,16 +89,25 @@ func queueWaitSampled(s *GlobalSnapshot) bool {
 
 func queueWaitQuantile(q float64) func(*GlobalSnapshot) (float64, bool) {
 	return func(s *GlobalSnapshot) (float64, bool) {
-		if !queueWaitSampled(s) || s.QWPercentiles == nil {
+		if !queueWaitSampled(s) {
 			return 0, false
 		}
-		return finiteValue(s.QWPercentiles.Quantile(q))
+		if s.hasQWPercentiles() {
+			if v, ok := finiteValue(s.QWPercentiles.Quantile(q)); ok {
+				return v, true
+			}
+		}
+		if s.QueueWaits.Total == 1 {
+			return finiteValue(s.QueueWaits.Mean)
+		}
+		return 0, false
 	}
 }
 
-// snapshotStamp identifies the aggregated state of a collector: it changes whenever samples are
-// recorded or merged, and is cheap to read compared with GlobalSnapshot.
+// snapshotStamp identifies the aggregated state of a collector: generation changes whenever a record
+// or merge finishes, and is cheap to read compared with GlobalSnapshot.
 type snapshotStamp struct {
+	generation  uint64
 	total       uint64
 	errors      uint64
 	lastUpdated int64
@@ -142,8 +151,8 @@ func (o *otelMetrics) snapshot() *GlobalSnapshot {
 	if !ok {
 		return o.collector.GlobalSnapshot()
 	}
-	// The stamp is read before the snapshot: records landing in between make the next stamp differ,
-	// so the snapshot is rebuilt then and never stays stale.
+	// The stamp is read before the snapshot. A record in progress advances generation only after it
+	// finishes, so a partial state cannot be cached under the stamp of the completed record.
 	cur := s.snapshotStamp()
 	o.mu.Lock()
 	defer o.mu.Unlock()

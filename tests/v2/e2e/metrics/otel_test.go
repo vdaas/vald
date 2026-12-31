@@ -1,4 +1,4 @@
-// Copyright (C) 2019-2026 vdaas.org vald team <vald@vdaas.org>
+// Copyright (C) 2019-2027 vdaas.org vald team <vald@vdaas.org>
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // You may not use this file except in compliance with the License.
@@ -60,6 +60,10 @@ func (nanDigest) Quantile(float64) float64 {
 	return math.NaN()
 }
 
+func (nanDigest) ForEachCentroid(f func(float64, float64) bool) {
+	f(0, 1)
+}
+
 // collectOTEL registers NewOTELMetrics(c) on an SDK meter and returns the collected gauge values,
 // the collected counter values as exact int64 values, and the metric descriptors per instrument name.
 func collectOTEL(
@@ -81,7 +85,14 @@ func collectOTEL(
 	if err := reader.Collect(ctx, &rm); err != nil {
 		return nil, nil, nil, err
 	}
+	return otelMetricData(&rm)
+}
 
+// otelMetricData extracts the collected gauge values, exact counter values and metric descriptors
+// from rm.
+func otelMetricData(
+	rm *metricdata.ResourceMetrics,
+) (map[string]float64, map[string]int64, map[string]metricdata.Metrics, error) {
 	vals := make(map[string]float64)
 	counters := make(map[string]int64)
 	ms := make(map[string]metricdata.Metrics)
@@ -336,12 +347,66 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 			},
 		},
 		{
+			name: "queue wait quantiles fall back to the histogram mean for a single sample with an empty t-digest",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				td, err := NewTDigest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:         1,
+					QWPercentiles: td,
+					QueueWaits:    &HistogramSnapshot{Total: 1, Mean: 4e6, Min: 4e6, Max: 4e6},
+				}}
+			},
+			want: otelWant{
+				names: []string{
+					otelTotalRequests, otelTotalErrors,
+					otelQueueWaitP50, otelQueueWaitP90, otelQueueWaitP99, otelQueueWaitMax,
+				},
+				counters: map[string]int64{
+					otelTotalRequests: 1,
+					otelTotalErrors:   0,
+				},
+				vals: map[string]float64{
+					otelQueueWaitP50: 4,
+					otelQueueWaitP90: 4,
+					otelQueueWaitP99: 4,
+					otelQueueWaitMax: 4,
+				},
+			},
+		},
+		{
+			name: "empty queue-wait t-digest with multiple samples omits quantiles instead of reporting 0 ms",
+			collector: func(_ context.Context, t *testing.T) Collector {
+				t.Helper()
+				td, err := NewTDigest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return &snapshotCollector{snap: &GlobalSnapshot{
+					Total:         2,
+					QWPercentiles: td,
+					QueueWaits:    &HistogramSnapshot{Total: 2, Mean: 4e6, Min: 1e6, Max: 7e6},
+				}}
+			},
+			want: otelWant{
+				names: []string{otelTotalRequests, otelTotalErrors, otelQueueWaitMax},
+				counters: map[string]int64{
+					otelTotalRequests: 2,
+					otelTotalErrors:   0,
+				},
+				vals: map[string]float64{otelQueueWaitMax: 7},
+			},
+		},
+		{
 			name: "non-finite t-digest quantiles are not reported while the finite histogram max still is",
 			collector: func(context.Context, *testing.T) Collector {
 				return &snapshotCollector{snap: &GlobalSnapshot{
 					Total:         1,
 					QWPercentiles: nanDigest{},
-					QueueWaits:    &HistogramSnapshot{Total: 1, Max: 2e6},
+					QueueWaits:    &HistogramSnapshot{Total: 1, Mean: math.NaN(), Max: 2e6},
 				}}
 			},
 			want: otelWant{
@@ -356,7 +421,7 @@ func TestOTELMetrics_RegisterEdgeCases(t *testing.T) {
 				return &snapshotCollector{snap: &GlobalSnapshot{
 					Total:      1,
 					Latencies:  &HistogramSnapshot{Total: 1, Mean: math.NaN(), Min: math.Inf(1), Max: math.NaN()},
-					QueueWaits: &HistogramSnapshot{Total: 1, Min: math.Inf(1), Max: math.Inf(-1)},
+					QueueWaits: &HistogramSnapshot{Total: 1, Mean: math.NaN(), Min: math.Inf(1), Max: math.Inf(-1)},
 				}}
 			},
 			want: otelWant{
@@ -699,6 +764,106 @@ func TestOTELMetrics_SnapshotReuse(t *testing.T) {
 	}
 	if got := cc.calls.Load(); got != 2 {
 		t.Errorf("GlobalSnapshot called %d times after one change, want 2", got)
+	}
+}
+
+// interleavingHistogram runs collect before forwarding the first Record call, so a collection can
+// observe a collector while Record is between updating the counters and the histograms/digests.
+type interleavingHistogram struct {
+	Histogram
+	collect func()
+	calls   atomic.Int32
+}
+
+func (h *interleavingHistogram) Record(val float64) {
+	if h.calls.Add(1) == 1 {
+		h.collect()
+	}
+	h.Histogram.Record(val)
+}
+
+// TestOTELMetrics_SnapshotInterleavedWithRecord ensures a collection that runs while Record is still
+// updating the histograms/digests cannot leave an incomplete snapshot cached under the completed
+// record's stamp.
+func TestOTELMetrics_SnapshotInterleavedWithRecord(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	c, err := NewCollector()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inner, ok := c.(*collector)
+	if !ok {
+		t.Fatalf("NewCollector() returned %T, want *collector", c)
+	}
+
+	reader := metric.NewManualReader()
+	mp := metric.NewMeterProvider(metric.WithReader(reader))
+	defer func() {
+		if err := mp.Shutdown(ctx); err != nil {
+			t.Errorf("failed to shutdown meter provider: %v", err)
+		}
+	}()
+	if err := NewOTELMetrics(c).Register(mp.Meter("test")); err != nil {
+		t.Fatal(err)
+	}
+	collect := func() (map[string]float64, map[string]int64) {
+		t.Helper()
+		var rm metricdata.ResourceMetrics
+		if err := reader.Collect(ctx, &rm); err != nil {
+			t.Fatal(err)
+		}
+		vals, counters, _, err := otelMetricData(&rm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return vals, counters
+	}
+
+	// Prime the snapshot cache before recording so the interleaved collection is a cache candidate.
+	if _, counters := collect(); counters[otelTotalRequests] != 0 {
+		t.Fatalf("%s before Record = %d, want 0", otelTotalRequests, counters[otelTotalRequests])
+	}
+
+	var interleaved bool
+	inner.latencies = &interleavingHistogram{
+		Histogram: inner.latencies,
+		collect: func() {
+			interleaved = true
+			collect()
+		},
+	}
+
+	c.Record(ctx, 0, &RequestResult{Latency: 5 * time.Millisecond, QueueWait: 2 * time.Millisecond})
+	if !interleaved {
+		t.Fatal("a collection was not interleaved during Record")
+	}
+
+	vals, counters := collect()
+	if got := counters[otelTotalRequests]; got != 1 {
+		t.Errorf("%s = %d, want 1", otelTotalRequests, got)
+	}
+	wantVals := map[string]float64{
+		otelLatencyP50:   5,
+		otelLatencyP90:   5,
+		otelLatencyP99:   5,
+		otelLatencyMax:   5,
+		otelLatencyMin:   5,
+		otelQueueWaitP50: 2,
+		otelQueueWaitP90: 2,
+		otelQueueWaitP99: 2,
+		otelQueueWaitMax: 2,
+	}
+	for name, want := range wantVals {
+		got, ok := vals[name]
+		if !ok {
+			t.Errorf("instrument %q is not reported", name)
+			continue
+		}
+		if math.Abs(got-want) > 1e-6 {
+			t.Errorf("%s = %v, want %v", name, got, want)
+		}
 	}
 }
 
