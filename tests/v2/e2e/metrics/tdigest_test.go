@@ -27,7 +27,8 @@ import (
 )
 
 func TestNewTDigest(t *testing.T) {
-	if err := test.Run(t.Context(), t, func(tt *testing.T, opts []TDigestOption) (TDigest, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, opts []TDigestOption) (TDigest, error) {
+		t.Helper()
 		return NewTDigest(opts...)
 	}, []test.Case[TDigest, []TDigestOption]{
 		{
@@ -36,7 +37,8 @@ func TestNewTDigest(t *testing.T) {
 				WithTDigestCompression(100),
 				WithTDigestCompressionTriggerFactor(10),
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+			CheckFunc: func(t *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -58,7 +60,8 @@ func TestTDigest_Add_And_Quantile(t *testing.T) {
 		q      float64
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (float64, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (float64, error) {
+		t.Helper()
 		td, err := NewTDigest(args.opts...)
 		if err != nil {
 			return 0, err
@@ -75,7 +78,8 @@ func TestTDigest_Add_And_Quantile(t *testing.T) {
 				values: []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
 				q:      0.5,
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[float64], got test.Result[float64]) error {
+			CheckFunc: func(t *testing.T, want test.Result[float64], got test.Result[float64]) error {
+				t.Helper()
 				if got.Val < 5 || got.Val > 6 {
 					return errors.Errorf("Quantile(0.5) = %v, want ~5.5", got.Val)
 				}
@@ -89,7 +93,8 @@ func TestTDigest_Add_And_Quantile(t *testing.T) {
 				values: []float64{1, 2, 3, 4, 5, 6, 7, 8, 9, 10},
 				q:      0.9,
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[float64], got test.Result[float64]) error {
+			CheckFunc: func(t *testing.T, want test.Result[float64], got test.Result[float64]) error {
+				t.Helper()
 				if got.Val < 9 || got.Val > 10 {
 					return errors.Errorf("Quantile(0.9) = %v, want ~9.5", got.Val)
 				}
@@ -140,7 +145,8 @@ func TestTDigest_Merge(t *testing.T) {
 		vals2 []float64
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (TDigest, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (TDigest, error) {
+		t.Helper()
 		td1, err := NewTDigest(WithTDigestCompression(100), WithTDigestCompressionTriggerFactor(10))
 		if err != nil {
 			return nil, err
@@ -168,7 +174,8 @@ func TestTDigest_Merge(t *testing.T) {
 				vals1: []float64{1, 2, 3, 4, 5},
 				vals2: []float64{6, 7, 8, 9, 10},
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+			CheckFunc: func(t *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+				t.Helper()
 				if got.Err != nil {
 					return got.Err
 				}
@@ -193,7 +200,8 @@ func TestTDigest_Compression(t *testing.T) {
 		compression float64
 	}
 
-	if err := test.Run(t.Context(), t, func(tt *testing.T, args args) (TDigest, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, args args) (TDigest, error) {
+		t.Helper()
 		td, err := NewTDigest(WithTDigestCompression(args.compression), WithTDigestCompressionTriggerFactor(1.1))
 		if err != nil {
 			return nil, err
@@ -211,7 +219,8 @@ func TestTDigest_Compression(t *testing.T) {
 				count:       1000,
 				compression: 20,
 			},
-			CheckFunc: func(tt *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+			CheckFunc: func(t *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+				t.Helper()
 				var totalCentroids int
 				if td, ok := got.Val.(*shardedTDigest); ok {
 					for _, shard := range td.shards {
@@ -253,7 +262,8 @@ func TestTDigest_Compression(t *testing.T) {
 }
 
 func TestTDigest_Concurrency(t *testing.T) {
-	if err := test.Run(t.Context(), t, func(tt *testing.T, count int) (TDigest, error) {
+	if err := test.Run(t.Context(), t, func(t *testing.T, count int) (TDigest, error) {
+		t.Helper()
 		td, err := NewTDigest(WithTDigestCompression(100), WithTDigestCompressionTriggerFactor(10))
 		if err != nil {
 			return nil, err
@@ -273,7 +283,8 @@ func TestTDigest_Concurrency(t *testing.T) {
 		{
 			Name: "concurrent adds",
 			Args: 100,
-			CheckFunc: func(tt *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+			CheckFunc: func(t *testing.T, want test.Result[TDigest], got test.Result[TDigest]) error {
+				t.Helper()
 				td := got.Val
 				q := td.Quantile(0.5)
 				if math.Abs(q-49.5) > 5 { // 0..99, mean ~49.5
@@ -380,11 +391,11 @@ func TestGlobalSnapshot_JSON(t *testing.T) {
 	}
 
 	// Add some data
-	c.Record(nil, 0, &RequestResult{
+	c.Record(t.Context(), 0, &RequestResult{
 		Latency:   100, // ns
 		QueueWait: 50,  // ns
 	})
-	c.Record(nil, 0, &RequestResult{
+	c.Record(t.Context(), 0, &RequestResult{
 		Latency:   200, // ns
 		QueueWait: 60,  // ns
 	})

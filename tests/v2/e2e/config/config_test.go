@@ -20,8 +20,10 @@ import (
 	"testing"
 
 	"github.com/vdaas/vald/apis/grpc/v1/payload"
+	"github.com/vdaas/vald/internal/config"
 	"github.com/vdaas/vald/internal/errors"
 	"github.com/vdaas/vald/internal/k8s"
+	"github.com/vdaas/vald/internal/strings"
 	"github.com/vdaas/vald/tests/v2/e2e/metrics"
 )
 
@@ -177,6 +179,121 @@ func TestMetrics_Opts_TDigestPartialConfig(t *testing.T) {
 			}
 			if _, err := metrics.NewCollector(m.Opts()...); err != nil {
 				t.Errorf("NewCollector(Opts()) error: %v", err)
+			}
+		})
+	}
+}
+
+// TestData_Bind_ObservabilityEndpoint ensures an enabled observability section without
+// an OTLP collector endpoint is rejected at Bind time instead of failing later at exporter creation.
+func TestData_Bind_ObservabilityEndpoint(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		obs     *config.Observability
+		name    string
+		wantErr bool
+	}{
+		{name: "nil observability is ignored"},
+		{name: "disabled observability is ignored", obs: &config.Observability{}},
+		{
+			name: "enabled with endpoint",
+			obs: &config.Observability{
+				Enabled: true,
+				OTLP:    &config.OTLP{CollectorEndpoint: "localhost:4317"},
+			},
+		},
+		{name: "enabled without otlp section", obs: &config.Observability{Enabled: true}, wantErr: true},
+		{
+			name:    "enabled with empty endpoint",
+			obs:     &config.Observability{Enabled: true, OTLP: &config.OTLP{}},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := &Data{
+				Metrics:       &Metrics{Enabled: true},
+				Observability: tt.obs,
+				Strategies: []*Strategy{{
+					Name:       "s",
+					Operations: []*Operation{{Executions: []*Execution{waitExecution("w")}}},
+				}},
+			}
+			got, err := d.Bind()
+			if !tt.wantErr {
+				if err != nil {
+					t.Fatalf("Bind() error: %v", err)
+				}
+				if got == nil {
+					t.Fatal("Bind() returned nil Data")
+				}
+				return
+			}
+			if !errors.Is(err, errors.ErrInvalidConfig) {
+				t.Fatalf("Bind() error = %v, want ErrInvalidConfig", err)
+			}
+			if !strings.Contains(err.Error(), "observability.otlp.collector_endpoint") {
+				t.Errorf("Bind() error %q does not name observability.otlp.collector_endpoint", err)
+			}
+			if got != nil {
+				t.Errorf("Bind() = %v, want nil on error", got)
+			}
+		})
+	}
+}
+
+// TestData_Bind_ObservabilityRequiresMetrics ensures enabled observability without the E2E metrics
+// collector is rejected, and that an empty OTLP service name gets a default that keeps explicit names.
+func TestData_Bind_ObservabilityRequiresMetrics(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		metrics     *Metrics
+		name        string
+		serviceName string
+		wantService string
+		wantErr     bool
+	}{
+		{name: "enabled without metrics section", wantErr: true},
+		{name: "enabled with metrics disabled", metrics: &Metrics{}, wantErr: true},
+		{name: "empty service name gets the default", metrics: &Metrics{Enabled: true}, wantService: defaultOTLPServiceName},
+		{name: "explicit service name is kept", metrics: &Metrics{Enabled: true}, serviceName: "my-run", wantService: "my-run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := &Data{
+				Metrics: tt.metrics,
+				Observability: &config.Observability{
+					Enabled: true,
+					OTLP: &config.OTLP{
+						CollectorEndpoint: "localhost:4317",
+						Attribute:         &config.OTLPAttribute{ServiceName: tt.serviceName},
+					},
+				},
+				Strategies: []*Strategy{{
+					Name:       "s",
+					Operations: []*Operation{{Executions: []*Execution{waitExecution("w")}}},
+				}},
+			}
+			got, err := d.Bind()
+			if tt.wantErr {
+				if !errors.Is(err, errors.ErrInvalidConfig) {
+					t.Fatalf("Bind() error = %v, want ErrInvalidConfig", err)
+				}
+				if !strings.Contains(err.Error(), "metrics.enabled") {
+					t.Errorf("Bind() error %q does not name metrics.enabled", err)
+				}
+				if got != nil {
+					t.Errorf("Bind() = %v, want nil on error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Bind() error: %v", err)
+			}
+			if name := got.Observability.OTLP.Attribute.ServiceName; name != tt.wantService {
+				t.Errorf("service name = %q, want %q", name, tt.wantService)
 			}
 		})
 	}

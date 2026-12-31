@@ -38,6 +38,9 @@ const (
 	MaxGRPCCodes = 20
 
 	percentMultiplier = 100
+	quantileP01       = 0.01
+	quantileP05       = 0.05
+	quantileP90       = 0.90
 	quantileP99       = 0.99
 )
 
@@ -151,6 +154,7 @@ type collector struct {
 	scales                []Scale
 	codes                 [MaxGRPCCodes]atomic.Uint64
 	lastUpdated           atomic.Int64
+	generation            atomic.Uint64
 	id                    uint64
 	startTime             atomic.Int64
 	errors                atomic.Uint64
@@ -217,6 +221,7 @@ func (c *collector) Reset() {
 	for _, s := range c.scales {
 		s.Reset()
 	}
+	c.generation.Add(1)
 }
 
 // MergeInto merges this collector's metrics into the destination collector.
@@ -249,6 +254,9 @@ func (c *collector) merge(other *collector) error {
 	}
 	defer c.mu.Unlock()
 	defer other.mu.Unlock()
+	// Advance the generation while both locks are held so a collection that reads the new stamp also
+	// observes the fully merged state, including when merge fails after partial mutation.
+	defer other.generation.Add(1)
 
 	other.total.Add(c.total.Load())
 	other.errors.Add(c.errors.Load())
@@ -458,6 +466,7 @@ func (c *collector) Record(ctx context.Context, key uint64, rr *RequestResult) {
 	for _, s := range c.scales {
 		s.Record(ctx, key, rr)
 	}
+	c.generation.Add(1)
 }
 
 // CounterHandle returns a handle for a pre-registered custom counter.
@@ -535,6 +544,7 @@ func (c *collector) Clone() (Collector, error) {
 	newC.errors.Store(c.errors.Load())
 	newC.startTime.Store(c.startTime.Load())
 	newC.lastUpdated.Store(c.lastUpdated.Load())
+	newC.generation.Store(c.generation.Load())
 
 	// Copy global metrics using Clone
 	if c.latencies != nil {
@@ -583,6 +593,17 @@ func (c *collector) Clone() (Collector, error) {
 }
 
 // --- Snapshots ---
+
+// snapshotStamp reports a value that changes whenever samples are recorded into or merged into the
+// collector, without building a snapshot.
+func (c *collector) snapshotStamp() snapshotStamp {
+	return snapshotStamp{
+		generation:  c.generation.Load(),
+		total:       c.total.Load(),
+		errors:      c.errors.Load(),
+		lastUpdated: c.lastUpdated.Load(),
+	}
+}
 
 // GlobalSnapshot returns a snapshot of all aggregated metrics since initialization.
 func (c *collector) GlobalSnapshot() *GlobalSnapshot {
@@ -951,14 +972,14 @@ func (s *GlobalSnapshot) hasLatencies() bool {
 	return s != nil && s.Latencies != nil && s.Latencies.Total > 0
 }
 
-// hasLatPercentiles checks for at least one positive-weight centroid so an empty
-// TDigest instance is reported as unavailable rather than a measured 0ns quantile.
-func (s *GlobalSnapshot) hasLatPercentiles() bool {
-	if s == nil || s.LatPercentiles == nil {
+// digestHasSamples reports whether td has at least one positive-weight centroid. An empty TDigest
+// returns 0 from Quantile, so without this check it would be exported as a measured 0ns/0ms value.
+func digestHasSamples(td TDigest) bool {
+	if td == nil {
 		return false
 	}
 	hasData := false
-	s.LatPercentiles.ForEachCentroid(func(_, weight float64) bool {
+	td.ForEachCentroid(func(_, weight float64) bool {
 		if weight > 0 {
 			hasData = true
 			return false
@@ -966,6 +987,18 @@ func (s *GlobalSnapshot) hasLatPercentiles() bool {
 		return true
 	})
 	return hasData
+}
+
+// hasLatPercentiles checks for at least one positive-weight centroid so an empty
+// TDigest instance is reported as unavailable rather than a measured 0ns quantile.
+func (s *GlobalSnapshot) hasLatPercentiles() bool {
+	return s != nil && digestHasSamples(s.LatPercentiles)
+}
+
+// hasQWPercentiles checks for at least one positive-weight centroid so an empty
+// queue-wait TDigest instance is reported as unavailable rather than a measured 0ms quantile.
+func (s *GlobalSnapshot) hasQWPercentiles() bool {
+	return s != nil && digestHasSamples(s.QWPercentiles)
 }
 
 func (s *GlobalSnapshot) latencyMinNS() (float64, bool) {
