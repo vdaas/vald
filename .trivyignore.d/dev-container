@@ -15,96 +15,96 @@
 #
 
 # Reason: these findings are in upstream development-tool binaries bundled only
-# in the dev-container image (rechecked 2026-11-29). They are temporarily
+# in the dev-container image (rechecked 2026-12-31). They are temporarily
 # accepted to unblock CI and must be reviewed as the upstream tool releases are
 # updated.
-CVE-2020-29652 exp:2026-12-29
-CVE-2021-3121 exp:2026-12-29
-CVE-2021-43565 exp:2026-12-29
-CVE-2022-27191 exp:2026-12-29
+CVE-2020-29652 exp:2027-01-14
+CVE-2021-3121 exp:2027-01-14
+CVE-2021-43565 exp:2027-01-14
+CVE-2022-27191 exp:2027-01-14
 CVE-2023-45288 exp:2026-12-29
 CVE-2024-24790 exp:2026-12-29
 CVE-2024-34156 exp:2026-12-29
-CVE-2024-45337 exp:2026-12-29
-CVE-2025-15558 exp:2026-12-29
-CVE-2025-22869 exp:2026-12-29
-CVE-2025-47913 exp:2026-12-29
+CVE-2024-45337 exp:2027-01-14
+CVE-2025-15558 exp:2027-01-14
+CVE-2025-22869 exp:2027-01-14
+CVE-2025-47913 exp:2027-01-14
 CVE-2025-53547 exp:2026-12-29
 CVE-2025-61726 exp:2026-12-29
 CVE-2025-61729 exp:2026-12-29
 CVE-2025-68121 exp:2026-12-29
-CVE-2026-17106 exp:2026-12-29
-CVE-2026-25679 exp:2026-12-29
-CVE-2026-25681 exp:2026-12-29
-CVE-2026-27136 exp:2026-12-29
-CVE-2026-27145 exp:2026-12-29
-CVE-2026-32280 exp:2026-12-29
-CVE-2026-32281 exp:2026-12-29
-CVE-2026-32283 exp:2026-12-29
-CVE-2026-33186 exp:2026-12-29
-CVE-2026-33810 exp:2026-12-29
-CVE-2026-33811 exp:2026-12-29
-CVE-2026-33814 exp:2026-12-29
-CVE-2026-33818 exp:2026-12-29
-CVE-2026-39820 exp:2026-12-29
-CVE-2026-39821 exp:2026-12-29
-CVE-2026-39822 exp:2026-12-29
-CVE-2026-39828 exp:2026-12-29
-CVE-2026-39829 exp:2026-12-29
-CVE-2026-39830 exp:2026-12-29
-CVE-2026-39831 exp:2026-12-29
-CVE-2026-39832 exp:2026-12-29
-CVE-2026-39835 exp:2026-12-29
-CVE-2026-39836 exp:2026-12-29
-CVE-2026-42499 exp:2026-12-29
-CVE-2026-42504 exp:2026-12-29
-CVE-2026-42508 exp:2026-12-29
-CVE-2026-46595 exp:2026-12-29
-CVE-2026-46597 exp:2026-12-29
-CVE-2026-4660 exp:2026-12-29
-CVE-2026-46600 exp:2026-12-29
-CVE-2026-46680 exp:2026-12-29
-CVE-2026-50151 exp:2026-12-29
-CVE-2026-50163 exp:2026-12-29
-CVE-2026-53488 exp:2026-12-29
+CVE-2026-17106 exp:2027-01-14
+CVE-2026-25679 exp:2027-01-14
+CVE-2026-25681 exp:2027-01-14
+CVE-2026-27136 exp:2027-01-14
+CVE-2026-27145 exp:2027-01-14
+CVE-2026-32280 exp:2027-01-14
+CVE-2026-32281 exp:2027-01-14
+CVE-2026-32283 exp:2027-01-14
+CVE-2026-33186 exp:2027-01-14
+CVE-2026-33810 exp:2027-01-14
+CVE-2026-33811 exp:2027-01-14
+CVE-2026-33814 exp:2027-01-14
+CVE-2026-33818 exp:2027-01-14
+CVE-2026-39820 exp:2027-01-14
+CVE-2026-39821 exp:2027-01-14
+CVE-2026-39822 exp:2027-01-14
+CVE-2026-39828 exp:2027-01-14
+CVE-2026-39829 exp:2027-01-14
+CVE-2026-39830 exp:2027-01-14
+CVE-2026-39831 exp:2027-01-14
+CVE-2026-39832 exp:2027-01-14
+CVE-2026-39835 exp:2027-01-14
+CVE-2026-39836 exp:2027-01-14
+CVE-2026-42499 exp:2027-01-14
+CVE-2026-42504 exp:2027-01-14
+CVE-2026-42508 exp:2027-01-14
+CVE-2026-46595 exp:2027-01-14
+CVE-2026-46597 exp:2027-01-14
+CVE-2026-4660 exp:2027-01-14
+CVE-2026-46600 exp:2027-01-14
+CVE-2026-46680 exp:2027-01-14
+CVE-2026-50151 exp:2027-01-14
+CVE-2026-50163 exp:2027-01-14
+CVE-2026-53488 exp:2027-01-14
 CVE-2026-53489 exp:2026-12-29
 CVE-2026-53492 exp:2026-12-29
-CVE-2026-56852 exp:2026-12-29
-CVE-2026-56853 exp:2026-12-29
-CVE-2026-56854 exp:2026-12-29
-CVE-2026-56858 exp:2026-12-29
-CVE-2026-56859 exp:2026-12-29
-CVE-2026-56860 exp:2026-12-29
-CVE-2026-56862 exp:2026-12-29
-CVE-2026-56864 exp:2026-12-29
-CVE-2026-56865 exp:2026-12-29
+CVE-2026-56852 exp:2027-01-14
+CVE-2026-56853 exp:2027-01-14
+CVE-2026-56854 exp:2027-01-14
+CVE-2026-56858 exp:2027-01-14
+CVE-2026-56859 exp:2027-01-14
+CVE-2026-56860 exp:2027-01-14
+CVE-2026-56862 exp:2027-01-14
+CVE-2026-56864 exp:2027-01-14
+CVE-2026-56865 exp:2027-01-14
 CVE-2026-71556 exp:2026-12-29
-GHSA-hrxh-6v49-42gf exp:2026-12-29
-CVE-2026-84304 exp:2026-12-29
+GHSA-hrxh-6v49-42gf exp:2027-01-14
+CVE-2026-84304 exp:2027-01-14
 
 # Reason: bundled CI tool binaries (k9s, k3d, kube-linter, helm, minikube
 # and telepresence) embed vulnerable gRPC-Go or oras-go releases. These
 # exceptions apply only to dev-container; review after updating the tools.
-CVE-2026-84445 exp:2026-12-29
-CVE-2026-85731 exp:2026-12-29
+CVE-2026-84445 exp:2027-01-14
+CVE-2026-85731 exp:2027-01-14
 
 # Bundled upstream development tools (including Docker, Helm, kubectl,
 # buf, k9s and stern) still embed Go < 1.26.9 or x/net < v0.60.0.
 # Temporarily accept these DoS findings only in the development image;
-# remove after upstream tool rebuilds and review by 2026-12-21.
-CVE-2026-78667 exp:2026-12-29
-CVE-2026-78669 exp:2026-12-29
-CVE-2026-97031 exp:2026-12-29
+# remove after upstream tool rebuilds and review by 2027-01-14.
+CVE-2026-78667 exp:2027-01-14
+CVE-2026-78669 exp:2027-01-14
+CVE-2026-97031 exp:2027-01-14
 
 # Bundled upstream development and CLI tools (including k9s, oapi-codegen,
 # helm-docs, pinact, ghalint, etc.) still embed vulnerable golang.org/x/text,
 # containerd, or kin-openapi releases.
 # Temporarily accept these findings only in the development image;
-# remove after upstream tool rebuilds and review by 2026-12-21.
+# remove after upstream tool rebuilds and review by 2027-01-14.
 # CVE-2026-95837 was not reported by the 2026-12-07 CI scan, so it is not renewed.
-CVE-2026-56851 exp:2026-12-29
+CVE-2026-56851 exp:2027-01-14
 CVE-2026-95837 exp:2026-12-06
-CVE-2026-63209 exp:2026-12-29
+CVE-2026-63209 exp:2027-01-14
 
 # Bundled oapi-codegen embeds kin-openapi releases with unpatched
 # nil-pointer / denial-of-service vulnerabilities.
@@ -117,17 +117,17 @@ CVE-2026-97394 exp:2026-12-06
 
 # Reason: bundled upstream tool binaries (helm, helm-docs, k3d, k9s, kind,
 # kube-linter, minikube, reviewdog, yq) still embed Go < 1.26.10/1.27.3 and
-# minikube embeds go-jose v4.1.4 (rechecked 2026-12-07). Accept these findings
+# minikube embeds go-jose v4.1.4 (rechecked 2026-12-31). Accept these findings
 # only in the development image; remove after the upstream tools are rebuilt.
-CVE-2026-27137 exp:2026-12-29
-CVE-2026-111943 exp:2026-12-29
-CVE-2026-116587 exp:2026-12-29
+CVE-2026-27137 exp:2027-01-14
+CVE-2026-111943 exp:2027-01-14
+CVE-2026-116587 exp:2027-01-14
 
 # Reason: CVE-2026-78661 (golang.org/x/net/html DoS, fixed in v0.62.0) was
 # first reported by the 2026-11-06 CI scan; bundled upstream tools (buf, helm, k3d, k9s, kubectl,
 # kube-linter, minikube, stern, telepresence) still embed x/net < v0.62.0.
 # Accept only in the development image; remove after upstream rebuilds.
-CVE-2026-78661 exp:2026-12-29
+CVE-2026-78661 exp:2027-01-14
 
 # Reason: bundled upstream k9s (v0.51.0, latest release) embeds
 # github.com/containerd/containerd/v2 v2.2.4 (fixed in 2.2.10, 2.3.7, 2.4.2).
@@ -138,25 +138,25 @@ CVE-2026-95839 exp:2026-12-24
 # Reason: helm-docs v1.15.1 is the latest upstream release and bundles an
 # affected gomarkdown/markdown version. Accept this DoS finding only in the
 # development image and remove the exception after a patched tool release.
-CVE-2026-102941 exp:2026-12-29
+CVE-2026-102941 exp:2027-01-14
 
-# Reason: the 2026-12-21 CI scan of this PR reports these findings in bundled
+# Reason: the 2026-12-31 CI scan of this PR reports these findings in bundled
 # upstream tool binaries (buf, docker, helm, helm-docs, k3d, k9s, kind, kubectl,
 # kube-linter, minikube, reviewdog, stern, telepresence, yq) that still embed
 # Go 1.27.4 or golang.org/x/net <= v0.63.0 (fixed in Go 1.27.5 and x/net v0.64.0).
 # Accept only in the development image; remove after the upstream tools are
 # rebuilt with a patched toolchain. Entries above whose exp: expired on or before
-# 2026-12-21 and were reported by the same scan are renewed to 2026-12-29.
-CVE-2026-97044 exp:2026-12-29
+# 2026-12-21 and were reported by the same scan are renewed to 2027-01-14.
+CVE-2026-97044 exp:2027-01-14
 CVE-2026-97047 exp:2026-12-29
-CVE-2026-97048 exp:2026-12-29
-CVE-2026-97049 exp:2026-12-29
-CVE-2026-97050 exp:2026-12-29
-CVE-2026-97053 exp:2026-12-29
+CVE-2026-97048 exp:2027-01-14
+CVE-2026-97049 exp:2027-01-14
+CVE-2026-97050 exp:2027-01-14
+CVE-2026-97053 exp:2027-01-14
 
 # Reason: the same scan reports a klauspost/compress zstd DoS (v1.18.0 - v1.19.1,
 # fixed in v1.20.2) in k3d, kube-linter and minikube, and a go-openapi/swag
 # yamlutils resource exhaustion (v0.25.1, fixed in v0.27.1) in kube-linter.
 # Accept only in the development image; remove after the upstream tools are rebuilt.
-CVE-2026-116591 exp:2026-12-29
-CVE-2026-85280 exp:2026-12-29
+CVE-2026-116591 exp:2027-01-14
+CVE-2026-85280 exp:2027-01-14

@@ -1098,6 +1098,8 @@ func main() {
 	}
 }
 
+var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+
 // ubuntuVersion is the builder base image tag; it comes from versions/UBUNTU_VERSION
 // (loadVersions) and falls back to defaultUbuntuVersion for standalone runs.
 var ubuntuVersion = defaultUbuntuVersion
@@ -1118,13 +1120,13 @@ var externalImageDigests = map[string]string{
 	// renovate: datasource=docker depName=gcr.io/distroless/cc-debian12 versioning=docker
 	"gcr.io/distroless/cc-debian12:nonroot": "sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f",
 	// renovate: datasource=docker depName=ubuntu versioning=ubuntu
-	"ubuntu:24.04": "sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b",
+	"ubuntu:24.04": "sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
 	// renovate: datasource=docker depName=moby/buildkit versioning=semver
 	"moby/buildkit:v0.35.1": "sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c",
 	// renovate: datasource=docker depName=docker/buildkit-syft-scanner versioning=semver
 	"docker/buildkit-syft-scanner:1.13.0": "sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430",
 	// renovate: datasource=docker depName=tonistiigi/binfmt versioning=docker
-	"tonistiigi/binfmt:master": "sha256:de293ee92375004d4b785bf906f563ea0e122354f7c2366aebfee55766093d69",
+	"tonistiigi/binfmt:master": "sha256:74830ec917b3db711a384a053554ab43bb819ff48b81b18f0f2ff5fefe6a529e",
 	// renovate: datasource=docker depName=quay.io/operator-framework/helm-operator versioning=semver
 	"quay.io/operator-framework/helm-operator:v1.42": "sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1",
 }
@@ -1198,7 +1200,7 @@ func run() error {
 	}
 	var year int
 	if yearString := os.Getenv(yearKey); yearString == "" {
-		year = time.Now().Year()
+		year = time.Now().In(jst).Year()
 	} else {
 		y, err := time.Parse("2006", yearString)
 		if err != nil {

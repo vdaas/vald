@@ -67,13 +67,11 @@ jobs:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           git_user_signingkey: true
           git_commit_gpgsign: true
-      - name: Switch new branch
+      - name: Prepare branch name
         id: switch_to_new_branch
         run: |
           TIMESTAMP=$(date +%Y%m%d_%H%M%S_%3N)
           BRANCH_NAME="formatter/go_and_yaml/format_at_${TIMESTAMP}"
-          git checkout main
-          git checkout -b ${BRANCH_NAME}
           echo "BRANCH_NAME=${BRANCH_NAME}" >> $GITHUB_OUTPUT
       - name: Run formatter and license.go
         run: |
@@ -111,6 +109,7 @@ jobs:
           signoff: true
           delete-branch: true
           base: main
+          branch: ${{ steps.switch_to_new_branch.outputs.BRANCH_NAME }}
           title: "Update license headers / Format codes"
           body: "Update license headers / Format Go codes and YAML files."
           labels: ${{ steps.pr-label.outputs.LABELS }}

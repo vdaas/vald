@@ -14,24 +14,9 @@
 # limitations under the License.
 #
 
-# Reason: these Go standard-library findings are embedded in /usr/bin/pebble
-# from the latest Ubuntu base image. Vald cannot replace that binary
-# independently; remove these exceptions when Ubuntu publishes a rebuild.
-CVE-2026-33818 exp:2026-11-19
-CVE-2026-39821 exp:2026-11-19
-CVE-2026-46600 exp:2026-11-19
-CVE-2026-56853 exp:2026-11-19
-CVE-2026-56858 exp:2026-11-19
-CVE-2026-56859 exp:2026-11-19
-CVE-2026-56860 exp:2026-11-19
-CVE-2026-56862 exp:2026-11-19
-
-# Reason: the Ubuntu build-stage libssl3t64 package is flagged by the
-# current Trivy database. Temporarily accept this buildbase-only finding
-# to unblock image builds; review when the base package is updated.
-CVE-2026-84782 exp:2026-12-06
-
-# Reason: the latest ubuntu base image still ships apt 3.2.0 (fixed in
-# 3.2.1ubuntu0.1, rechecked 2026-11-06). Vald only re-tags this image as the
-# build stage base; remove this exception when Ubuntu rebuilds the image.
-CVE-2026-109518 exp:2026-12-06
+# Reason: the pinned ubuntu:24.04 digest
+# (sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09,
+# rechecked 2026-12-31) ships login 1:4.13+dfsg1-4ubuntu3.2 while Ubuntu fixed
+# this LPE in 1:4.13+dfsg1-4ubuntu3.4. The buildbase image is a build-stage
+# base; remove when the Ubuntu base image is rebuilt after the archive update.
+CVE-2026-150246 exp:2027-01-14

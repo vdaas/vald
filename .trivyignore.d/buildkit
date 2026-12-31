@@ -15,52 +15,62 @@
 #
 
 # Reason: BuildKit v0.35.1 embeds github.com/moby/go-archive v0.2.0 in usr/bin/buildkitd
-# (rechecked 2026-11-24). The fixed module version is not independently replaceable
+# (rechecked 2026-12-31). The fixed module version is not independently replaceable
 # in the upstream binary.
-CVE-2026-17106 exp:2026-12-24
+CVE-2026-17106 exp:2027-01-14
 
 # Reason: these Go stdlib (v1.25.7) findings in usr/bin/buildkit-cni-* and
 # golang.org/x/net v0.55.0 finding (CVE-2026-46600) in usr/bin/buildkit-runc are
-# embedded in the upstream moby/buildkit:v0.35.1 binaries (rechecked 2026-11-24).
+# embedded in the upstream moby/buildkit:v0.35.1 binaries (rechecked 2026-12-31).
 # Vald cannot replace them independently; remove when upstream publishes binaries
 # built with fixed Go and x/net.
-CVE-2026-25679 exp:2026-12-24
-CVE-2026-27145 exp:2026-12-24
-CVE-2026-32280 exp:2026-12-24
-CVE-2026-32281 exp:2026-12-24
-CVE-2026-32283 exp:2026-12-24
-CVE-2026-33811 exp:2026-12-24
-CVE-2026-33814 exp:2026-12-24
-CVE-2026-33818 exp:2026-12-24
-CVE-2026-39820 exp:2026-12-24
-CVE-2026-39821 exp:2026-12-24
-CVE-2026-39822 exp:2026-12-24
-CVE-2026-39836 exp:2026-12-24
-CVE-2026-42499 exp:2026-12-24
-CVE-2026-42504 exp:2026-12-24
-CVE-2026-46600 exp:2026-12-24
-CVE-2026-56853 exp:2026-12-24
-CVE-2026-56858 exp:2026-12-24
-CVE-2026-56859 exp:2026-12-24
-CVE-2026-56860 exp:2026-12-24
-CVE-2026-56862 exp:2026-12-24
+CVE-2026-25679 exp:2027-01-14
+CVE-2026-27145 exp:2027-01-14
+CVE-2026-32280 exp:2027-01-14
+CVE-2026-32281 exp:2027-01-14
+CVE-2026-32283 exp:2027-01-14
+CVE-2026-33811 exp:2027-01-14
+CVE-2026-33814 exp:2027-01-14
+CVE-2026-33818 exp:2027-01-14
+CVE-2026-39820 exp:2027-01-14
+CVE-2026-39821 exp:2027-01-14
+CVE-2026-39822 exp:2027-01-14
+CVE-2026-39836 exp:2027-01-14
+CVE-2026-42499 exp:2027-01-14
+CVE-2026-42504 exp:2027-01-14
+CVE-2026-46600 exp:2027-01-14
+CVE-2026-56853 exp:2027-01-14
+CVE-2026-56858 exp:2027-01-14
+CVE-2026-56859 exp:2027-01-14
+CVE-2026-56860 exp:2027-01-14
+CVE-2026-56862 exp:2027-01-14
 
 # Reason: the moby/buildkit release pinned by versions/BUILDKIT_VERSION (see
 # dockers/buildkit/Dockerfile) still ships buildkit-runc with golang.org/x/net
 # v0.55.0 and CNI plugins built with Go 1.25.7 (as reported by the 2026-12-07 CI
 # scan). Vald only re-tags this image as a CI build tool; remove these exceptions
 # when upstream rebuilds with x/net >= v0.60.0 and Go >= 1.26.10 or 1.27.3.
-CVE-2026-78667 exp:2026-12-21
-CVE-2026-78669 exp:2026-12-21
-CVE-2026-97031 exp:2026-12-21
-CVE-2026-111943 exp:2026-12-21
+CVE-2026-78667 exp:2027-01-14
+CVE-2026-78669 exp:2027-01-14
+CVE-2026-97031 exp:2027-01-14
+CVE-2026-111943 exp:2027-01-14
 
 # Reason: CVE-2026-78661 (golang.org/x/net/html DoS, fixed in v0.62.0) was
 # first reported by the 2026-11-06 CI scan; buildkit-runc in the pinned release
 # (versions/BUILDKIT_VERSION) still embeds x/net v0.55.0.
 # Remove when upstream rebuilds with x/net >= v0.62.0.
-CVE-2026-78661 exp:2026-12-21
+CVE-2026-78661 exp:2027-01-14
 
 # Reason: CVE-2026-123158 (openssh in upstream Alpine 3.23.7 base image) was
 # reported by the CI scan; remove when upstream moby/buildkit base updates openssh >= 10.2_p1-r1.
 CVE-2026-123158 exp:2026-12-08
+
+# Reason: the 2026-12-31 CI scan reports these additional findings in the
+# pinned moby/buildkit:v0.35.1 image (Go stdlib and golang.org/x/net v0.62.0 in
+# the upstream binaries); upstream has not rebuilt with fixed Go/x/net yet.
+# Remove when upstream publishes a rebuild with the patched toolchain.
+CVE-2026-97044 exp:2027-01-14
+CVE-2026-97048 exp:2027-01-14
+CVE-2026-97049 exp:2027-01-14
+CVE-2026-97050 exp:2027-01-14
+CVE-2026-97053 exp:2027-01-14

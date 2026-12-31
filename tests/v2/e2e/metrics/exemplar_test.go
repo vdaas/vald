@@ -15,6 +15,7 @@
 package metrics
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -24,6 +25,43 @@ import (
 	"github.com/vdaas/vald/internal/sync/errgroup"
 	"github.com/vdaas/vald/internal/test"
 )
+
+func TestExemplarItemJSON(t *testing.T) {
+	orig := &ExemplarItem{
+		Err:       errors.New("boom"),
+		RequestID: "req-1",
+		Msg:       "msg",
+		Latency:   time.Second,
+	}
+	raw, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	var roundTripped ExemplarItem
+	if err := json.Unmarshal(raw, &roundTripped); err != nil {
+		t.Fatalf("unmarshal round trip failed: %v", err)
+	}
+	if roundTripped.Err == nil || roundTripped.Err.Error() != "boom" {
+		t.Fatalf("unexpected round trip err: %v", roundTripped.Err)
+	}
+	if roundTripped.RequestID != orig.RequestID || roundTripped.Msg != orig.Msg || roundTripped.Latency != orig.Latency {
+		t.Fatalf("round trip mismatch: got %+v want %+v", roundTripped, *orig)
+	}
+	var legacy ExemplarItem
+	if err := json.Unmarshal([]byte(`{"err":{},"request_id":"req-2"}`), &legacy); err != nil {
+		t.Fatalf("legacy object err decode failed: %v", err)
+	}
+	if legacy.Err == nil || legacy.RequestID != "req-2" {
+		t.Fatalf("unexpected legacy decode: %+v", legacy)
+	}
+	var noErr ExemplarItem
+	if err := json.Unmarshal([]byte(`{"request_id":"req-3"}`), &noErr); err != nil {
+		t.Fatalf("decode without err failed: %v", err)
+	}
+	if noErr.Err != nil {
+		t.Fatalf("expected nil err, got %v", noErr.Err)
+	}
+}
 
 func TestNewExemplar(t *testing.T) {
 	if err := test.Run(t.Context(), t, func(t *testing.T, opts []ExemplarOption) (Exemplar, error) {

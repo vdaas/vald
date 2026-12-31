@@ -17,6 +17,7 @@ package metrics
 import (
 	"cmp"
 	"container/heap"
+	"encoding/json"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -581,6 +582,57 @@ type ExemplarItem struct {
 	RequestID string        `json:"request_id,omitempty"`
 	Msg       string        `json:"msg,omitempty"`
 	Latency   time.Duration `json:"latency,omitempty"`
+}
+
+// MarshalJSON encodes Err as a string because JSON cannot marshal an arbitrary
+// error interface value into a form that can be unmarshaled back.
+func (e *ExemplarItem) MarshalJSON() ([]byte, error) {
+	if e == nil {
+		return []byte("null"), nil
+	}
+	type exemplarItemJSON struct {
+		Err       string        `json:"err,omitempty"`
+		RequestID string        `json:"request_id,omitempty"`
+		Msg       string        `json:"msg,omitempty"`
+		Latency   time.Duration `json:"latency,omitempty"`
+	}
+	out := exemplarItemJSON{
+		RequestID: e.RequestID,
+		Msg:       e.Msg,
+		Latency:   e.Latency,
+	}
+	if e.Err != nil {
+		out.Err = e.Err.Error()
+	}
+	return json.Marshal(out)
+}
+
+// UnmarshalJSON accepts both the string form written by MarshalJSON and the
+// legacy object form produced when an error interface was marshaled directly.
+func (e *ExemplarItem) UnmarshalJSON(data []byte) error {
+	type exemplarItemJSON struct {
+		Err       json.RawMessage `json:"err,omitempty"`
+		RequestID string          `json:"request_id,omitempty"`
+		Msg       string          `json:"msg,omitempty"`
+		Latency   time.Duration   `json:"latency,omitempty"`
+	}
+	var in exemplarItemJSON
+	if err := json.Unmarshal(data, &in); err != nil {
+		return err
+	}
+	e.RequestID = in.RequestID
+	e.Msg = in.Msg
+	e.Latency = in.Latency
+	e.Err = nil
+	if len(in.Err) > 0 && string(in.Err) != "null" {
+		var msg string
+		if err := json.Unmarshal(in.Err, &msg); err == nil {
+			e.Err = errors.Errorf("%s", msg)
+		} else {
+			e.Err = errors.Errorf("%s", string(in.Err))
+		}
+	}
+	return nil
 }
 
 // priorityQueue implements min-heap.

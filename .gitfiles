@@ -1885,6 +1885,7 @@ k8s/tools/benchmark/job/clusterrole.yaml
 k8s/tools/benchmark/job/clusterrolebinding.yaml
 k8s/tools/benchmark/job/serviceaccount.yaml
 k8s/tools/benchmark/job/svc.yaml
+osv-scanner.toml
 pkg/agent/core/faiss/config/config.go
 pkg/agent/core/faiss/config/config_test.go
 pkg/agent/core/faiss/config/doc.go

@@ -14,10 +14,10 @@
 package gorules
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/quasilyte/go-ruleguard/analyzer"
-	"github.com/vdaas/vald/internal/os"
 	"golang.org/x/tools/go/analysis/analysistest"
 )
 
@@ -25,9 +25,13 @@ func TestRules(t *testing.T) {
 	if err := analyzer.Analyzer.Flags.Set("rules", "rules.go"); err != nil {
 		t.Fatalf("set rules flag: %v", err)
 	}
+	dir, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatalf("resolve module root: %v", err)
+	}
 	analysistest.Run(
 		t,
-		os.Getenv("GOPATH"),
+		dir,
 		analyzer.Analyzer,
 		"github.com/vdaas/vald/hack/gorules/testdata",
 	)
