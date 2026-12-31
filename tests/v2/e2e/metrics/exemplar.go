@@ -576,6 +576,8 @@ func (e *exemplar) Clone() Exemplar {
 	return newE
 }
 
+const exemplarJSONNull = "null"
+
 // ExemplarItem is an item in the priority queue.
 type ExemplarItem struct {
 	Err       error         `json:"err,omitempty"`
@@ -588,10 +590,10 @@ type ExemplarItem struct {
 // error interface value into a form that can be unmarshaled back.
 func (e *ExemplarItem) MarshalJSON() ([]byte, error) {
 	if e == nil {
-		return []byte("null"), nil
+		return []byte(exemplarJSONNull), nil
 	}
 	type exemplarItemJSON struct {
-		Err       string        `json:"err,omitempty"`
+		Err       *string       `json:"err,omitempty"`
 		RequestID string        `json:"request_id,omitempty"`
 		Msg       string        `json:"msg,omitempty"`
 		Latency   time.Duration `json:"latency,omitempty"`
@@ -602,7 +604,8 @@ func (e *ExemplarItem) MarshalJSON() ([]byte, error) {
 		Latency:   e.Latency,
 	}
 	if e.Err != nil {
-		out.Err = e.Err.Error()
+		msg := e.Err.Error()
+		out.Err = &msg
 	}
 	return json.Marshal(out)
 }
@@ -611,9 +614,9 @@ func (e *ExemplarItem) MarshalJSON() ([]byte, error) {
 // legacy object form produced when an error interface was marshaled directly.
 func (e *ExemplarItem) UnmarshalJSON(data []byte) error {
 	type exemplarItemJSON struct {
-		Err       json.RawMessage `json:"err,omitempty"`
 		RequestID string          `json:"request_id,omitempty"`
 		Msg       string          `json:"msg,omitempty"`
+		Err       json.RawMessage `json:"err,omitempty"`
 		Latency   time.Duration   `json:"latency,omitempty"`
 	}
 	var in exemplarItemJSON
@@ -624,7 +627,7 @@ func (e *ExemplarItem) UnmarshalJSON(data []byte) error {
 	e.Msg = in.Msg
 	e.Latency = in.Latency
 	e.Err = nil
-	if len(in.Err) > 0 && string(in.Err) != "null" {
+	if len(in.Err) > 0 && string(in.Err) != exemplarJSONNull {
 		var msg string
 		if err := json.Unmarshal(in.Err, &msg); err == nil {
 			e.Err = errors.Errorf("%s", msg)

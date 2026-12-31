@@ -34,7 +34,9 @@ import (
 	"github.com/vdaas/vald/internal/sync"
 )
 
-var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+const jstOffsetSeconds = 9 * 60 * 60
+
+var jst = time.FixedZone("Asia/Tokyo", jstOffsetSeconds)
 
 var (
 	apache = template.Must(template.New("Apache License").Parse(`{{.Escape}} Copyright (C) 2019-{{.Year}} {{.Maintainer}}

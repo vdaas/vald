@@ -216,7 +216,9 @@ func configMapTemplate(header string, id string, content string) *yaml.Node {
 	}
 }
 
-var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+const jstOffsetSeconds = 9 * 60 * 60
+
+var jst = time.FixedZone("Asia/Tokyo", jstOffsetSeconds)
 
 func main() {
 	maintainer := os.Getenv(maintainerKey)

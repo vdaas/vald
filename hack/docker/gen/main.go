@@ -1098,7 +1098,9 @@ func main() {
 	}
 }
 
-var jst = time.FixedZone("Asia/Tokyo", 9*60*60)
+const jstOffsetSeconds = 9 * 60 * 60
+
+var jst = time.FixedZone("Asia/Tokyo", jstOffsetSeconds)
 
 // ubuntuVersion is the builder base image tag; it comes from versions/UBUNTU_VERSION
 // (loadVersions) and falls back to defaultUbuntuVersion for standalone runs.
