@@ -91,6 +91,21 @@ const (
 	circuitBreakerState = circuitbreaker.MetricsName
 )
 
+const (
+	// backoffNonRPCNameRegexp matches the backoff_name of backoffs that are not tied to an RPC.
+	// RPC backoff names carry the gRPC method (e.g. "vald.v1.Search/Search/<addr>"), so they contain "/".
+	// The others (the caller function name, which internal/info trims to the part after the last "/",
+	// or a bare target address) do not.
+	backoffNonRPCNameRegexp = "[^/]+"
+
+	// backoffRPCNameRegexp matches the backoff_name of an RPC backoff, which is either "<service>/<method>"
+	// or "<service>/<method>/<addr>", and captures its "<service>/<method>" part. The RPC panels select
+	// their series with it as well, so every selected series gets an rpc label.
+	// Prometheus anchors label regexps, so empty (or missing) and malformed names such as "<service>/"
+	// match neither regexp.
+	backoffRPCNameRegexp = "([^/]+/[^/]+)(?:/.*)?"
+)
+
 type kindStatus struct {
 	kind   string
 	status string
