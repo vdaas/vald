@@ -48,3 +48,13 @@ CVE-2026-116587 exp:2026-12-06
 # first reported by the 2026-11-06 CI scan; upstream syft-scanner still embeds x/net v0.57.0.
 # Remove when upstream rebuilds with x/net >= v0.62.0.
 CVE-2026-78661 exp:2026-12-07
+
+# Reason: upstream docker/buildkit-syft-scanner:1.13.0 (latest tag resolves to
+# the same digest, rechecked 2026-12-31) still builds bin/syft-scanner with
+# Go 1.26.11 and golang.org/x/net v0.62.0 (CVE-2026-97048/97049 currently have
+# no fixed release). Vald only re-tags this CI SBOM scanner; remove when
+# upstream rebuilds with Go 1.26.12/1.27.5 or later and x/net >= v0.64.0.
+CVE-2026-97044 exp:2027-01-14
+CVE-2026-97048 exp:2027-01-14
+CVE-2026-97049 exp:2027-01-14
+CVE-2026-97053 exp:2027-01-14

@@ -216,6 +216,10 @@ func configMapTemplate(header string, id string, content string) *yaml.Node {
 	}
 }
 
+const jstOffsetSeconds = 9 * 60 * 60
+
+var jst = time.FixedZone("Asia/Tokyo", jstOffsetSeconds)
+
 func main() {
 	maintainer := os.Getenv(maintainerKey)
 	if maintainer == "" {
@@ -227,7 +231,7 @@ func main() {
 		Maintainer string
 		Year       int
 	}{
-		Year:       time.Now().Year(),
+		Year:       time.Now().In(jst).Year(),
 		Maintainer: maintainer,
 	})
 	if err != nil {

@@ -43,6 +43,7 @@ update/libs: \
 	update/ngt \
 	update/ninja \
 	update/openmp \
+	update/osv-scanner \
 	update/prometheus-stack \
 	update/protobuf \
 	update/reviewdog \
@@ -376,6 +377,13 @@ update/ninja:
 		$(CURL_AUTH) https://api.github.com/repos/ninja-build/ninja/releases/latest \
 		| grep -Po '"tag_name": "\K.*?(?=")' \
 		| sed 's/v//g')
+
+.PHONY: update/osv-scanner
+## update osv-scanner version
+update/osv-scanner:
+	$(call fetch-version,$(ROOTDIR)/versions/OSV_SCANNER_VERSION,\
+		$(CURL_AUTH) https://api.github.com/repos/google/osv-scanner/releases/latest \
+		| grep -Po '"tag_name": "\K.*?(?=")')
 
 .PHONY: update/reviewdog
 ## update reviewdog version

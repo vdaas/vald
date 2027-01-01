@@ -14,23 +14,12 @@
 # limitations under the License.
 #
 
-# Reason: these Go standard-library findings are embedded in the official
-# tonistiigi/binfmt image. Vald cannot replace them independently; remove
-# these exceptions when upstream publishes a rebuild.
-CVE-2026-33818 exp:2026-11-19
-CVE-2026-39821 exp:2026-11-19
-CVE-2026-46600 exp:2026-11-19
-CVE-2026-56853 exp:2026-11-19
-CVE-2026-56858 exp:2026-11-19
-CVE-2026-56859 exp:2026-11-19
-CVE-2026-56860 exp:2026-11-19
-CVE-2026-56862 exp:2026-11-19
-
-# Reason: upstream tonistiigi/binfmt still ships /usr/bin/binfmt built with
-# Go 1.26.8 (rechecked 2026-12-07). Vald only re-tags this image as a CI build
-# tool; remove these exceptions when upstream rebuilds with Go >= 1.26.10 or
-# 1.27.3.
-CVE-2026-78667 exp:2026-12-21
-CVE-2026-78669 exp:2026-12-21
-CVE-2026-97031 exp:2026-12-21
-CVE-2026-111943 exp:2026-12-21
+# Reason: the pinned tonistiigi/binfmt:master digest
+# (sha256:74830ec917b3db711a384a053554ab43bb819ff48b81b18f0f2ff5fefe6a529e,
+# rebuilt 2026-12-21 with Go 1.27.5) still triggers these Go standard-library
+# findings which have no fixed Go release yet. Vald only re-tags this CI helper
+# image; remove when upstream publishes a rebuild with fixed Go.
+CVE-2026-78669 exp:2027-01-14
+CVE-2026-97031 exp:2027-01-14
+CVE-2026-97048 exp:2027-01-14
+CVE-2026-97049 exp:2027-01-14

@@ -34,6 +34,10 @@ import (
 	"github.com/vdaas/vald/internal/sync"
 )
 
+const jstOffsetSeconds = 9 * 60 * 60
+
+var jst = time.FixedZone("Asia/Tokyo", jstOffsetSeconds)
+
 var (
 	apache = template.Must(template.New("Apache License").Parse(`{{.Escape}} Copyright (C) 2019-{{.Year}} {{.Maintainer}}
 {{.Escape}}
@@ -299,7 +303,7 @@ func readAndRewrite(path string) error {
 	}
 	var year int
 	if yearString := os.Getenv(yearKey); yearString == "" {
-		year = time.Now().Year()
+		year = time.Now().In(jst).Year()
 	} else {
 		y, err := time.Parse("2006", yearString)
 		if err != nil {

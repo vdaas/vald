@@ -15,6 +15,7 @@
 package metrics
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -24,6 +25,72 @@ import (
 	"github.com/vdaas/vald/internal/sync/errgroup"
 	"github.com/vdaas/vald/internal/test"
 )
+
+func TestExemplarItemJSON(t *testing.T) {
+	orig := &ExemplarItem{
+		Err:       errors.New("boom"),
+		RequestID: "exemplar-json-req-1",
+		Msg:       "msg",
+		Latency:   time.Second,
+	}
+	raw, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	var roundTripped ExemplarItem
+	if err = json.Unmarshal(raw, &roundTripped); err != nil {
+		t.Fatalf("unmarshal round trip failed: %v", err)
+	}
+	if roundTripped.Err == nil || roundTripped.Err.Error() != "boom" {
+		t.Fatalf("unexpected round trip err: %v", roundTripped.Err)
+	}
+	if roundTripped.RequestID != orig.RequestID || roundTripped.Msg != orig.Msg || roundTripped.Latency != orig.Latency {
+		t.Fatalf("round trip mismatch: got %+v want %+v", roundTripped, *orig)
+	}
+	var legacy ExemplarItem
+	if err = json.Unmarshal([]byte(`{"err":{},"request_id":"exemplar-json-req-2"}`), &legacy); err != nil {
+		t.Fatalf("legacy object err decode failed: %v", err)
+	}
+	if legacy.Err == nil || legacy.RequestID != "exemplar-json-req-2" {
+		t.Fatalf("unexpected legacy decode: %+v", legacy)
+	}
+	var noErr ExemplarItem
+	if err = json.Unmarshal([]byte(`{"request_id":"exemplar-json-req-3"}`), &noErr); err != nil {
+		t.Fatalf("decode without err failed: %v", err)
+	}
+	if noErr.Err != nil {
+		t.Fatalf("expected nil err, got %v", noErr.Err)
+	}
+
+	emptyErr := &ExemplarItem{Err: errors.Errorf("%s", ""), RequestID: "exemplar-json-req-4"}
+	emptyRaw, err := json.Marshal(emptyErr)
+	if err != nil {
+		t.Fatalf("marshal empty-message err failed: %v", err)
+	}
+	var emptyRoundTrip ExemplarItem
+	if err = json.Unmarshal(emptyRaw, &emptyRoundTrip); err != nil {
+		t.Fatalf("unmarshal empty-message err failed: %v", err)
+	}
+	if emptyRoundTrip.Err == nil {
+		t.Fatalf("expected non-nil err after round trip, raw=%s", emptyRaw)
+	}
+	if emptyRoundTrip.Err.Error() != "" {
+		t.Fatalf("expected empty err message, got %q", emptyRoundTrip.Err.Error())
+	}
+
+	nilErr := &ExemplarItem{RequestID: "exemplar-json-req-5"}
+	nilRaw, err := json.Marshal(nilErr)
+	if err != nil {
+		t.Fatalf("marshal nil err failed: %v", err)
+	}
+	var nilRoundTrip ExemplarItem
+	if err = json.Unmarshal(nilRaw, &nilRoundTrip); err != nil {
+		t.Fatalf("unmarshal nil err failed: %v", err)
+	}
+	if nilRoundTrip.Err != nil {
+		t.Fatalf("expected nil err after round trip, got %v", nilRoundTrip.Err)
+	}
+}
 
 func TestNewExemplar(t *testing.T) {
 	if err := test.Run(t.Context(), t, func(t *testing.T, opts []ExemplarOption) (Exemplar, error) {

@@ -14,14 +14,20 @@
 # limitations under the License.
 #
 
+# Reason: the latest gcr.io/distroless/cc-debian12:nonroot digest
+# (sha256:9dac0a79..., rechecked 2026-12-31) still ships libc6
+# 2.36-9+deb12u14 (Debian fixed it in 2.36-9+deb12u15). Distroless has no
+# package manager; remove this exception when the distroless base is rebuilt.
+CVE-2026-136270 exp:2027-01-14
+
 # Reason: Debian 12 currently provides no fixed libssl3 package for this
 # OpenSSL denial-of-service issue. The agent image already runs apt upgrade;
 # remove this exception when Debian publishes a security update.
 CVE-2026-14456 exp:2026-11-24
 
 # Reason: the gcr.io/distroless/cc-debian12 runtime base still ships libssl3
-# 3.0.20-1~deb12u2 (Debian fixed it in 3.0.22-1~deb12u2, rechecked 2026-12-07:
+# 3.0.20-1~deb12u2 (Debian fixed it in 3.0.22-1~deb12u2, rechecked 2026-12-31:
 # the latest nonroot digest is still the pinned sha256:9dac0a79...).
 # Distroless has no package manager, so the agent image cannot upgrade it;
 # remove this exception when the distroless base is rebuilt.
-CVE-2026-84782 exp:2026-12-21
+CVE-2026-84782 exp:2027-01-14
