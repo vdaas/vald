@@ -45,7 +45,7 @@ spec:
         app.kubernetes.io/instance: release-name
         app.kubernetes.io/component: gateway-mirror
       annotations:
-        checksum/configmap: 99a30fa195a4e807c0bc45819b4887469deaef2aba138646b62b3dae4dc605a3
+        checksum/configmap: 184f8e277690658cbfe112ea2c5c3067941adf8463a531e0e3c28834bcc73450
         pyroscope.io/scrape: "true"
         pyroscope.io/application-name: vald-mirror-gateway
         pyroscope.io/profile-cpu-enabled: "true"

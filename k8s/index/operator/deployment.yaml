@@ -46,7 +46,7 @@ spec:
         app.kubernetes.io/instance: release-name
         app.kubernetes.io/component: operator
       annotations:
-        checksum/configmap: e906248a53f969b5a8e419b37477cd201b829afca4f50b4376efb6ca0c6fe1c4
+        checksum/configmap: d976370853740eb94f843e766c057827a30c079675772cf448eb9bc543470573
         pyroscope.io/scrape: "true"
         pyroscope.io/application-name: vald-index-operator
         pyroscope.io/profile-cpu-enabled: "true"

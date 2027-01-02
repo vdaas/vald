@@ -46,7 +46,7 @@ spec:
         app.kubernetes.io/instance: release-name
         app.kubernetes.io/component: manager-index
       annotations:
-        checksum/configmap: 20770f021375b394745614c8edd5b1f6dbebbd6ddeaee7e75aa227d20c37cf84
+        checksum/configmap: d0680c424b97f0ad3867046df5dc5d11f7c01c40a554f16b6fe4f5425ee6b34d
         profefe.com/enable: "true"
         profefe.com/port: "6060"
         profefe.com/service: vald-manager-index

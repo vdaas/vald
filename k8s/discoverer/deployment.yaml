@@ -46,7 +46,7 @@ spec:
         app.kubernetes.io/instance: release-name
         app.kubernetes.io/component: discoverer
       annotations:
-        checksum/configmap: 09212ecf6b7c7222741154b248291c862d6fd95db77b1e8865d59f9046b9ee63
+        checksum/configmap: d5a7a0e8a9ce2f41e80f7d62c47960fa59232939cbc6192485cbbf3413011832
         profefe.com/enable: "true"
         profefe.com/port: "6060"
         profefe.com/service: vald-discoverer
