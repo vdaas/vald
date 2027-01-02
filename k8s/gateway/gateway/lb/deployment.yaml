@@ -46,7 +46,7 @@ spec:
         app.kubernetes.io/instance: release-name
         app.kubernetes.io/component: gateway-lb
       annotations:
-        checksum/configmap: aa537132bc082f1133a51bde9bb90a241daf3f89d185c38aae8a09b2f111f824
+        checksum/configmap: dfef673f2462f51dcaa461a7a34e1032245cd5e4e7873f7c34a34bdd279a46b3
         profefe.com/enable: "true"
         profefe.com/port: "6060"
         profefe.com/service: vald-lb-gateway
